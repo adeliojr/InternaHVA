@@ -760,6 +760,7 @@ function ClinicalWorkspace() {
           user={user}
           settings={settings}
           activePatients={activePatients}
+          allPatients={patients}
           medsByPatient={medsByPatient}
           evalsByPatient={evalsByPatient}
           onClose={() => setModal(null)}

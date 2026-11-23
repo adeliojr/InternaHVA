@@ -13,8 +13,20 @@ export const AuthScreen: React.FC = () => {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Falha ao autenticar com o Google.';
-      setErrorMsg(msg);
+      const code = (err as { code?: string })?.code || '';
+      const rawMsg = err instanceof Error ? err.message : '';
+      if (code === 'auth/unauthorized-domain' || rawMsg.includes('unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : 'este domínio';
+        setErrorMsg(
+          `Domínio não autorizado (${host}). No Console do Firebase → Authentication → Settings → Authorized domains, adicione "${host}" para liberar o login aqui.`
+        );
+      } else if (code === 'auth/popup-blocked') {
+        setErrorMsg('O navegador bloqueou a janela de login do Google. Permita pop-ups para este site e tente novamente.');
+      } else if (code === 'auth/popup-closed-by-user') {
+        setErrorMsg('Login cancelado antes da conclusão.');
+      } else {
+        setErrorMsg(rawMsg || 'Falha ao autenticar com o Google.');
+      }
     } finally {
       setLoading(false);
     }

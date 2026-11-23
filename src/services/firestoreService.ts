@@ -36,9 +36,39 @@ function clampStr(val: string | undefined | null, max: number): string {
   return String(val ?? '').trim().slice(0, max);
 }
 
+let idCounter = 0;
+
 function makeDocId(prefix: string): string {
+  idCounter = (idCounter + 1) % 100000;
   const rand = Math.random().toString(36).slice(2, 8);
-  return `${prefix}_${Date.now()}_${rand}`;
+  return `${prefix}_${Date.now()}_${idCounter}_${rand}`;
+}
+
+function parsePositiveWeight(val: unknown): number {
+  if (typeof val === 'number') {
+    return Number.isFinite(val) && val > 0 ? Math.min(2000, Math.max(0.05, val)) : 1;
+  }
+  if (typeof val === 'string') {
+    const num = Number(val.trim().replace(',', '.'));
+    return Number.isFinite(num) && num > 0 ? Math.min(2000, Math.max(0.05, num)) : 1;
+  }
+  return 1;
+}
+
+function parseSafeHour(val: unknown, fallback = 9): number {
+  let num = NaN;
+  if (typeof val === 'number') {
+    num = val;
+  } else if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (trimmed.includes(':')) {
+      num = parseInt(trimmed.split(':')[0], 10);
+    } else if (trimmed !== '') {
+      num = Number(trimmed);
+    }
+  }
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(23, Math.round(num)));
 }
 
 export function sanitizeAuthorizedUids(uids: string[], mustIncludeUid: string): string[] {
@@ -432,24 +462,22 @@ export async function createPatientRecord(
     authorizedUids,
     nome: clampStr(input.nome, FIELD_LIMITS.nomeMax) || 'Sem nome',
     especie: input.especie,
-    raca: clampStr(input.raca || '-', FIELD_LIMITS.racaMax),
-    idade: clampStr(input.idade || '-', FIELD_LIMITS.idadeMax),
-    peso: Math.max(0.05, Math.min(2000, Number(input.peso) || 1)),
-    sexo: clampStr(input.sexo || '-', FIELD_LIMITS.sexoMax),
+    raca: clampStr(input.raca, FIELD_LIMITS.racaMax) || '-',
+    idade: clampStr(input.idade, FIELD_LIMITS.idadeMax) || '-',
+    peso: parsePositiveWeight(input.peso),
+    sexo: clampStr(input.sexo, FIELD_LIMITS.sexoMax) || '-',
     indocil: Boolean(input.indocil),
     tutorNome: clampStr(input.tutorNome, FIELD_LIMITS.tutorNomeMax) || '-',
     veterinario: clampStr(input.veterinario, FIELD_LIMITS.veterinarioMax) || '-',
     baia: clampStr(input.baia, FIELD_LIMITS.baiaMax) || '-',
-    nivelAssistencia: ([1, 2, 3, 4].includes(input.nivelAssistencia)
-      ? input.nivelAssistencia
+    nivelAssistencia: ([1, 2, 3, 4].includes(Number(input.nivelAssistencia))
+      ? Number(input.nivelAssistencia)
       : 1) as CareLevel,
-    diagnostico: clampStr(input.diagnostico || '-', FIELD_LIMITS.diagnosticoMax),
-    pertences: clampStr(input.pertences || '', FIELD_LIMITS.pertencesMax),
+    diagnostico: clampStr(input.diagnostico, FIELD_LIMITS.diagnosticoMax) || '-',
+    pertences: clampStr(input.pertences, FIELD_LIMITS.pertencesMax),
     sintomasIniciais: cleanSintomas,
-    dataInternacao: clampStr(
-      input.dataInternacao || new Date().toLocaleString('pt-BR'),
-      60
-    ),
+    dataInternacao:
+      clampStr(input.dataInternacao, 60) || new Date().toLocaleString('pt-BR').slice(0, 60),
     status: 'internado' as const,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -461,7 +489,7 @@ export async function createPatientRecord(
       patientId,
       ownerId: user.uid,
       authorizedUids,
-      telefone: clampStr(input.telefone || '-', FIELD_LIMITS.telefoneMax),
+      telefone: clampStr(input.telefone, FIELD_LIMITS.telefoneMax) || '-',
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -610,24 +638,34 @@ export async function createMedicationRecord(
     ownerId: user.uid,
     authorizedUids,
     tipo: input.tipo,
-    nome: clampStr(input.nome, FIELD_LIMITS.medNomeMax),
-    dose: clampStr(input.dose, FIELD_LIMITS.medDoseMax),
-    intervalo: clampStr(input.intervalo, 30),
-    via: clampStr(input.via, 50),
-    horarioInicial: Math.max(0, Math.min(23, Math.round(input.horarioInicial))),
-    status: input.status || 'ativa',
+    nome: clampStr(input.nome, FIELD_LIMITS.medNomeMax) || 'Medicação',
+    dose: clampStr(input.dose, FIELD_LIMITS.medDoseMax) || '-',
+    intervalo: clampStr(input.intervalo, 30) || '24',
+    via: clampStr(input.via, 50) || 'IV',
+    horarioInicial: parseSafeHour(input.horarioInicial, 9),
+    status: 'ativa',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
-  if (input.dataInicio) payload.dataInicio = clampStr(input.dataInicio, 30);
-  if (input.medicacoesFluido) {
-    payload.medicacoesFluido = clampStr(input.medicacoesFluido, FIELD_LIMITS.medFluidoMax);
+  const cleanDataInicio = clampStr(input.dataInicio, 30);
+  if (cleanDataInicio) payload.dataInicio = cleanDataInicio;
+  const cleanFluido = clampStr(input.medicacoesFluido, FIELD_LIMITS.medFluidoMax);
+  if (cleanFluido) {
+    payload.medicacoesFluido = cleanFluido;
   }
-  if (input.dataRemocao) payload.dataRemocao = clampStr(input.dataRemocao, 60);
 
   try {
-    await setDoc(doc(db, 'patients', patient.id, 'medications', medId), payload);
+    const medRef = doc(db, 'patients', patient.id, 'medications', medId);
+    await setDoc(medRef, payload);
+    if (input.status === 'removida') {
+      await updateDoc(medRef, {
+        status: 'removida',
+        dataRemocao:
+          clampStr(input.dataRemocao, 60) || new Date().toLocaleString('pt-BR').slice(0, 60),
+        updatedAt: serverTimestamp(),
+      });
+    }
     return medId;
   } catch (err) {
     handleFirestoreError(err, OperationType.CREATE, path);
@@ -690,18 +728,24 @@ export type EvaluationInput = Omit<
 
 function buildEvaluationFields(input: EvaluationInput): Record<string, unknown> {
   const out: Record<string, unknown> = {
-    dataHora: clampStr(input.dataHora, 60),
+    dataHora: clampStr(input.dataHora, 60) || new Date().toLocaleString('pt-BR').slice(0, 60),
     periodo: input.periodo,
   };
   const opt20: (keyof EvaluationInput)[] = ['fc', 'fr', 'temp', 'tpc', 'pa', 'peso', 'glicemia'];
   opt20.forEach((k) => {
-    const val = input[k];
-    if (typeof val === 'string' && val.trim() !== '') out[k] = clampStr(val, 20);
+    const val = input[k] as unknown;
+    if (val !== undefined && val !== null) {
+      const cleaned = clampStr(String(val), 20);
+      if (cleaned !== '') out[k] = cleaned;
+    }
   });
   const opt60: (keyof EvaluationInput)[] = ['hidratacao', 'mucosas'];
   opt60.forEach((k) => {
-    const val = input[k];
-    if (typeof val === 'string' && val.trim() !== '') out[k] = clampStr(val, 60);
+    const val = input[k] as unknown;
+    if (val !== undefined && val !== null) {
+      const cleaned = clampStr(String(val), 60);
+      if (cleaned !== '') out[k] = cleaned;
+    }
   });
   const opt80: (keyof EvaluationInput)[] = [
     'alimentacao',
@@ -719,23 +763,34 @@ function buildEvaluationFields(input: EvaluationInput): Record<string, unknown> 
     'dor',
   ];
   opt80.forEach((k) => {
-    const val = input[k];
-    if (typeof val === 'string' && val.trim() !== '') out[k] = clampStr(val, 80);
+    const val = input[k] as unknown;
+    if (val !== undefined && val !== null) {
+      const cleaned = clampStr(String(val), 80);
+      if (cleaned !== '') out[k] = cleaned;
+    }
   });
-  if (input.evolucaoSintomas && Object.keys(input.evolucaoSintomas).length > 0) {
+  if (
+    input.evolucaoSintomas &&
+    typeof input.evolucaoSintomas === 'object' &&
+    !Array.isArray(input.evolucaoSintomas)
+  ) {
     const cleanMap: Record<string, string> = {};
     Object.entries(input.evolucaoSintomas)
       .slice(0, 30)
       .forEach(([k, v]) => {
-        if (v) cleanMap[clampStr(k, 100)] = clampStr(v, 40);
+        const cleanK = clampStr(k, 100);
+        const cleanV = v !== undefined && v !== null ? clampStr(String(v), 40) : '';
+        if (cleanK && cleanV) cleanMap[cleanK] = cleanV;
       });
     if (Object.keys(cleanMap).length > 0) out.evolucaoSintomas = cleanMap;
   }
-  if (input.obs && input.obs.trim() !== '') {
-    out.obs = clampStr(input.obs, FIELD_LIMITS.evalObsMax);
+  const cleanObs = clampStr(input.obs, FIELD_LIMITS.evalObsMax);
+  if (cleanObs !== '') {
+    out.obs = cleanObs;
   }
-  if (input.registradoPor && input.registradoPor.trim() !== '') {
-    out.registradoPor = clampStr(input.registradoPor, 120);
+  const cleanReg = clampStr(input.registradoPor, 120);
+  if (cleanReg !== '') {
+    out.registradoPor = cleanReg;
   }
   return out;
 }
@@ -941,12 +996,12 @@ interface LegacyEvaluation {
 
 interface LegacyPatient {
   id?: number | string;
-  nivelAssistencia?: number;
-  nome: string;
+  nivelAssistencia?: number | string;
+  nome?: string;
   especie?: string;
   raca?: string;
   idade?: string;
-  peso?: number;
+  peso?: number | string;
   sexo?: string;
   indocil?: boolean;
   tutor?: string;
@@ -957,170 +1012,284 @@ interface LegacyPatient {
   diagnostico?: string;
   pertences?: string;
   dataInternacao?: string;
-  sintomasIniciais?: string[];
+  status?: string;
+  dataDesfecho?: string;
+  foiEutanasia?: boolean;
+  obito?: { dataHora?: string; foiEutanasia?: boolean };
+  sintomasIniciais?: unknown[];
   medicacoes?: LegacyMedication[];
   historicoMedicacoes?: LegacyMedication[];
   parametros?: LegacyEvaluation[];
 }
 
+export interface LegacyImportResult {
+  totalInFile: number;
+  importedPatients: number;
+  skippedDuplicates: number;
+  failedPatients: { nome: string; reason: string }[];
+}
+
+function buildPatientSignature(nome: string, baia: string, dataInternacao: string): string {
+  return `${nome.trim().toLowerCase()}|${baia.trim().toLowerCase()}|${dataInternacao.trim()}`;
+}
+
 export async function importLegacyBackupToFirestore(
   user: User,
   teamUids: string[],
-  rawJson: string
-): Promise<{ importedPatients: number }> {
-  const parsed = JSON.parse(rawJson) as {
-    pacientes?: LegacyPatient[];
-    medicacoesAplicadas?: Record<string, boolean>;
-  };
+  rawJson: string,
+  options?: {
+    existingPatients?: PatientRecord[];
+    skipDuplicates?: boolean;
+  }
+): Promise<LegacyImportResult> {
+  const parsed = JSON.parse(rawJson) as
+    | LegacyPatient[]
+    | {
+        pacientes?: LegacyPatient[];
+        dados?: { pacientes?: LegacyPatient[] };
+        medicacoesAplicadas?: Record<string, boolean>;
+        horarioInicialMedicacoes?: number;
+      };
 
-  const legacyPatients = parsed.pacientes || [];
+  const legacyPatients: LegacyPatient[] = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed.pacientes)
+      ? parsed.pacientes
+      : Array.isArray(parsed.dados?.pacientes)
+        ? parsed.dados.pacientes
+        : [];
+
+  const legacyChecks =
+    !Array.isArray(parsed) && parsed.medicacoesAplicadas ? parsed.medicacoesAplicadas : {};
+  const fallbackHour =
+    !Array.isArray(parsed) && parsed.horarioInicialMedicacoes !== undefined
+      ? parseSafeHour(parsed.horarioInicialMedicacoes, 9)
+      : 9;
+
+  const skipDuplicates = options?.skipDuplicates ?? true;
+  const existingSignatures = new Set(
+    (options?.existingPatients || []).map((p) =>
+      buildPatientSignature(p.nome, p.baia, p.dataInternacao)
+    )
+  );
+
   let importedCount = 0;
+  let skippedDuplicates = 0;
+  const failedPatients: { nome: string; reason: string }[] = [];
 
   const normalizeEspecie = (val?: string): SpeciesType => {
-    const low = (val || '').toLowerCase();
-    if (low.startsWith('fel')) return 'Felina';
+    const low = String(val || '').trim().toLowerCase();
+    if (low.startsWith('fel') || low === 'gato' || low === 'gata') return 'Felina';
     if (low.startsWith('sil')) return 'Silvestres';
     if (low.startsWith('out')) return 'Outras';
     return 'Canina';
   };
 
   const normalizePeriodo = (val?: string): EvaluationRecord['periodo'] => {
-    if (val === 'Tarde' || val === 'Noite' || val === 'Madrugada') return val;
+    const norm = String(val || '')
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    if (norm === 'tarde') return 'Tarde';
+    if (norm === 'noite') return 'Noite';
+    if (norm === 'madrugada') return 'Madrugada';
     return 'Manhã';
   };
 
   const todayKey = formatarDataChave(new Date());
-  const legacyChecks = parsed.medicacoesAplicadas || {};
 
   for (const lp of legacyPatients) {
-    const newPatId = await createPatientRecord(user, teamUids, {
-      nome: lp.nome || 'Paciente',
-      especie: normalizeEspecie(lp.especie),
-      raca: lp.raca || '-',
-      idade: lp.idade || '-',
-      peso: Number(lp.peso) > 0 ? Number(lp.peso) : 1,
-      sexo: lp.sexo || '-',
-      indocil: Boolean(lp.indocil),
-      tutorNome: lp.tutorNome || lp.tutor || 'Tutor',
-      telefone: lp.telefone || '-',
-      veterinario: lp.veterinario || 'Equipe HVA',
-      baia: lp.baia || '01',
-      nivelAssistencia: ([1, 2, 3, 4].includes(Number(lp.nivelAssistencia))
+    if (!lp || typeof lp !== 'object') continue;
+    const cleanNome = clampStr(lp.nome, FIELD_LIMITS.nomeMax) || 'Paciente';
+    const cleanBaia = clampStr(lp.baia, FIELD_LIMITS.baiaMax) || '01';
+    const rawDataInternacao = clampStr(lp.dataInternacao, 60);
+    const sig = buildPatientSignature(cleanNome, cleanBaia, rawDataInternacao);
+
+    if (skipDuplicates && rawDataInternacao && existingSignatures.has(sig)) {
+      skippedDuplicates++;
+      continue;
+    }
+
+    try {
+      const cleanSintomas = Array.isArray(lp.sintomasIniciais)
+        ? lp.sintomasIniciais
+            .map((s) => (typeof s === 'string' ? s : String(s ?? '')))
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : [];
+      const cleanDataInternacao =
+        rawDataInternacao || new Date().toLocaleString('pt-BR').slice(0, 60);
+      const safePeso = parsePositiveWeight(lp.peso);
+      const safeNivel = ([1, 2, 3, 4].includes(Number(lp.nivelAssistencia))
         ? Number(lp.nivelAssistencia)
-        : 1) as CareLevel,
-      diagnostico: lp.diagnostico || '-',
-      pertences: lp.pertences || '',
-      sintomasIniciais: Array.isArray(lp.sintomasIniciais) ? lp.sintomasIniciais : [],
-      dataInternacao: lp.dataInternacao || new Date().toLocaleString('pt-BR'),
-    });
+        : 1) as CareLevel;
+      const cleanTutor = clampStr(lp.tutorNome ?? lp.tutor, FIELD_LIMITS.tutorNomeMax) || 'Tutor';
+      const cleanVet = clampStr(lp.veterinario, FIELD_LIMITS.veterinarioMax) || 'Equipe HVA';
 
-    const authorizedUids = sanitizeAuthorizedUids(teamUids, user.uid);
-    const fakePatient: PatientRecord = {
-      id: newPatId,
-      ownerId: user.uid,
-      authorizedUids,
-      nome: lp.nome,
-      especie: normalizeEspecie(lp.especie),
-      raca: lp.raca || '-',
-      idade: lp.idade || '-',
-      peso: Number(lp.peso) || 1,
-      sexo: lp.sexo || '-',
-      indocil: Boolean(lp.indocil),
-      tutorNome: lp.tutorNome || lp.tutor || 'Tutor',
-      veterinario: lp.veterinario || 'Equipe HVA',
-      baia: lp.baia || '01',
-      nivelAssistencia: 1,
-      diagnostico: lp.diagnostico || '-',
-      pertences: lp.pertences || '',
-      sintomasIniciais: [],
-      dataInternacao: lp.dataInternacao || '',
-      status: 'internado',
-    };
-
-    const allMeds: { med: LegacyMedication; status: 'ativa' | 'removida' }[] = [
-      ...(lp.medicacoes || []).map((m) => ({ med: m, status: 'ativa' as const })),
-      ...(lp.historicoMedicacoes || []).map((m) => ({ med: m, status: 'removida' as const })),
-    ];
-
-    for (const item of allMeds) {
-      const m = item.med;
-      const medId = await createMedicationRecord(fakePatient, user, {
-        tipo: m.tipo === 'fluidoterapia' ? 'fluidoterapia' : 'medicacao',
-        nome: m.nome || 'Medicação',
-        dose: String(m.dose || '-'),
-        intervalo: String(m.intervalo || '24'),
-        via: m.via || 'IV',
-        horarioInicial: Number.isInteger(m.horarioInicial) ? Number(m.horarioInicial) : 9,
-        dataInicio: m.dataInicio,
-        medicacoesFluido: m.medicacoes,
-        status: item.status,
-        dataRemocao: m.dataRemocao,
+      const newPatId = await createPatientRecord(user, teamUids, {
+        nome: cleanNome,
+        especie: normalizeEspecie(lp.especie),
+        raca: clampStr(lp.raca, FIELD_LIMITS.racaMax) || '-',
+        idade: clampStr(lp.idade, FIELD_LIMITS.idadeMax) || '-',
+        peso: safePeso,
+        sexo: clampStr(lp.sexo, FIELD_LIMITS.sexoMax) || '-',
+        indocil: Boolean(lp.indocil),
+        tutorNome: cleanTutor,
+        telefone: clampStr(lp.telefone, FIELD_LIMITS.telefoneMax) || '-',
+        veterinario: cleanVet,
+        baia: cleanBaia,
+        nivelAssistencia: safeNivel,
+        diagnostico: clampStr(lp.diagnostico, FIELD_LIMITS.diagnosticoMax) || '-',
+        pertences: clampStr(lp.pertences, FIELD_LIMITS.pertencesMax),
+        sintomasIniciais: cleanSintomas,
+        dataInternacao: cleanDataInternacao,
       });
 
-      if (item.status === 'ativa' && lp.id !== undefined) {
-        // Restore today's checked doses if present in legacy medicacoesAplicadas
-        const batch = writeBatch(db);
-        let hasBatch = false;
-        for (let h = 0; h < 24; h++) {
-          const legacyKey = `${lp.id}-${m.nome}-${h}`;
-          if (legacyChecks[legacyKey]) {
-            const adminId = `${todayKey}_${newPatId}_${medId}_${h}`;
-            batch.set(doc(db, 'administrations', adminId), {
-              patientId: newPatId,
-              ownerId: user.uid,
-              authorizedUids,
-              dayKey: todayKey,
-              medId,
-              medNome: clampStr(m.nome, FIELD_LIMITS.medNomeMax),
-              hora: h,
-              applied: true,
-              appliedBy: user.uid,
-              appliedByName: clampStr(user.displayName || user.email || 'Importação', 120),
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-            hasBatch = true;
+      const authorizedUids = sanitizeAuthorizedUids(teamUids, user.uid);
+      const fakePatient: PatientRecord = {
+        id: newPatId,
+        ownerId: user.uid,
+        authorizedUids,
+        nome: cleanNome,
+        especie: normalizeEspecie(lp.especie),
+        raca: clampStr(lp.raca, FIELD_LIMITS.racaMax) || '-',
+        idade: clampStr(lp.idade, FIELD_LIMITS.idadeMax) || '-',
+        peso: safePeso,
+        sexo: clampStr(lp.sexo, FIELD_LIMITS.sexoMax) || '-',
+        indocil: Boolean(lp.indocil),
+        tutorNome: cleanTutor,
+        veterinario: cleanVet,
+        baia: cleanBaia,
+        nivelAssistencia: safeNivel,
+        diagnostico: clampStr(lp.diagnostico, FIELD_LIMITS.diagnosticoMax) || '-',
+        pertences: clampStr(lp.pertences, FIELD_LIMITS.pertencesMax),
+        sintomasIniciais: cleanSintomas,
+        dataInternacao: cleanDataInternacao,
+        status: 'internado',
+      };
+
+      const activeMeds = Array.isArray(lp.medicacoes) ? lp.medicacoes : [];
+      const historyMeds = Array.isArray(lp.historicoMedicacoes) ? lp.historicoMedicacoes : [];
+      const allMeds: { med: LegacyMedication; status: 'ativa' | 'removida' }[] = [
+        ...activeMeds.map((m) => ({ med: m, status: 'ativa' as const })),
+        ...historyMeds.map((m) => ({ med: m, status: 'removida' as const })),
+      ];
+
+      for (const item of allMeds) {
+        const m = item.med;
+        if (!m || typeof m !== 'object') continue;
+        const medNome = clampStr(m.nome, FIELD_LIMITS.medNomeMax) || 'Medicação';
+        const medId = await createMedicationRecord(fakePatient, user, {
+          tipo: m.tipo === 'fluidoterapia' ? 'fluidoterapia' : 'medicacao',
+          nome: medNome,
+          dose: clampStr(String(m.dose ?? ''), FIELD_LIMITS.medDoseMax) || '-',
+          intervalo: clampStr(String(m.intervalo ?? ''), 30) || '24',
+          via: clampStr(m.via, 50) || 'IV',
+          horarioInicial: parseSafeHour(m.horarioInicial, fallbackHour),
+          dataInicio: clampStr(m.dataInicio, 30) || undefined,
+          medicacoesFluido: clampStr(m.medicacoes, FIELD_LIMITS.medFluidoMax) || undefined,
+          status: item.status,
+          dataRemocao: clampStr(m.dataRemocao, 60) || undefined,
+        });
+
+        if (item.status === 'ativa' && lp.id !== undefined) {
+          const batch = writeBatch(db);
+          let hasBatch = false;
+          for (let h = 0; h < 24; h++) {
+            const legacyKey = `${lp.id}-${m.nome}-${h}`;
+            if (legacyChecks[legacyKey]) {
+              const adminId = `${todayKey}_${newPatId}_${medId}_${h}`;
+              batch.set(doc(db, 'administrations', adminId), {
+                patientId: newPatId,
+                ownerId: user.uid,
+                authorizedUids,
+                dayKey: todayKey,
+                medId,
+                medNome,
+                hora: h,
+                applied: true,
+                appliedBy: user.uid,
+                appliedByName: clampStr(user.displayName || user.email, 120) || 'Importação',
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              hasBatch = true;
+            }
+          }
+          if (hasBatch) {
+            await batch.commit();
           }
         }
-        if (hasBatch) {
-          await batch.commit();
-        }
       }
-    }
 
-    for (const ev of lp.parametros || []) {
-      await createEvaluationRecord(fakePatient, user, {
-        dataHora: ev.dataHora || new Date().toLocaleString('pt-BR'),
-        periodo: normalizePeriodo(ev.periodo),
-        fc: ev.fc,
-        fr: ev.fr,
-        temp: ev.temp,
-        tpc: ev.tpc,
-        pa: ev.pa,
-        peso: ev.peso,
-        glicemia: ev.glicemia,
-        hidratacao: ev.hidratacao,
-        mucosas: ev.mucosas,
-        alimentacao: ev.alimentacao,
-        tipoAlimento: ev.tipoAlimento,
-        ingestaoHidrica: ev.ingestaoHidrica,
-        miccao: ev.miccao,
-        defecacao: ev.defecacao,
-        vomito: ev.vomito,
-        diarreia: ev.diarreia,
-        dispneia: ev.dispneia,
-        tosse: ev.tosse,
-        secrecao: ev.secrecao,
-        atitude: ev.atitude,
-        deambulacao: ev.deambulacao,
-        dor: ev.dor,
-        evolucaoSintomas: ev.evolucaoSintomas,
-        obs: ev.obs,
-      });
-    }
+      const evalList = Array.isArray(lp.parametros) ? lp.parametros : [];
+      for (const ev of evalList) {
+        if (!ev || typeof ev !== 'object') continue;
+        await createEvaluationRecord(fakePatient, user, {
+          dataHora: clampStr(ev.dataHora, 60) || new Date().toLocaleString('pt-BR').slice(0, 60),
+          periodo: normalizePeriodo(ev.periodo),
+          fc: ev.fc,
+          fr: ev.fr,
+          temp: ev.temp,
+          tpc: ev.tpc,
+          pa: ev.pa,
+          peso: ev.peso,
+          glicemia: ev.glicemia,
+          hidratacao: ev.hidratacao,
+          mucosas: ev.mucosas,
+          alimentacao: ev.alimentacao,
+          tipoAlimento: ev.tipoAlimento,
+          ingestaoHidrica: ev.ingestaoHidrica,
+          miccao: ev.miccao,
+          defecacao: ev.defecacao,
+          vomito: ev.vomito,
+          diarreia: ev.diarreia,
+          dispneia: ev.dispneia,
+          tosse: ev.tosse,
+          secrecao: ev.secrecao,
+          atitude: ev.atitude,
+          deambulacao: ev.deambulacao,
+          dor: ev.dor,
+          evolucaoSintomas: ev.evolucaoSintomas,
+          obs: ev.obs,
+        });
+      }
 
-    importedCount++;
+      if (lp.status === 'alta' || lp.status === 'obito' || lp.obito) {
+        const outcomeStatus = lp.status === 'alta' ? 'alta' : 'obito';
+        const outcomeDate =
+          clampStr(lp.dataDesfecho || lp.obito?.dataHora, 60) ||
+          new Date().toLocaleString('pt-BR').slice(0, 60);
+        await finalizePatientOutcome(
+          newPatId,
+          outcomeStatus,
+          outcomeDate,
+          Boolean(lp.foiEutanasia ?? lp.obito?.foiEutanasia)
+        );
+      }
+
+      existingSignatures.add(sig);
+      importedCount++;
+    } catch (err) {
+      const rawErr = err instanceof Error ? err.message : String(err);
+      let friendly = rawErr;
+      try {
+        const parsedErr = JSON.parse(rawErr) as { error?: string; path?: string };
+        if (parsedErr.error) {
+          friendly = parsedErr.path ? `${parsedErr.error} (${parsedErr.path})` : parsedErr.error;
+        }
+      } catch {
+        // Keep raw error string
+      }
+      failedPatients.push({ nome: cleanNome, reason: friendly });
+    }
   }
 
-  return { importedPatients: importedCount };
+  return {
+    totalInFile: legacyPatients.length,
+    importedPatients: importedCount,
+    skippedDuplicates,
+    failedPatients,
+  };
 }

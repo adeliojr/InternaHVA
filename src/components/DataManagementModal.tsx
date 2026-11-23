@@ -18,6 +18,7 @@ interface DataManagementModalProps {
   user: User;
   settings: HospitalSettingsRecord | null;
   activePatients: PatientRecord[];
+  allPatients: PatientRecord[];
   medsByPatient: Record<string, MedicationRecord[]>;
   evalsByPatient: Record<string, EvaluationRecord[]>;
   onClose: () => void;
@@ -27,11 +28,14 @@ export const DataManagementModal: React.FC<DataManagementModalProps> = ({
   user,
   settings,
   activePatients,
+  allPatients,
   onClose,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [failedList, setFailedList] = useState<{ nome: string; reason: string }[]>([]);
+  const [skipDuplicates, setSkipDuplicates] = useState(true);
   const [busy, setBusy] = useState(false);
   const [copiedUid, setCopiedUid] = useState(false);
 
@@ -49,6 +53,7 @@ export const DataManagementModal: React.FC<DataManagementModalProps> = ({
     setBusy(true);
     setErrorMsg('');
     setStatusMsg('');
+    setFailedList([]);
     try {
       const exportedPatients = await Promise.all(
         activePatients.map(async (p) => {
@@ -126,14 +131,33 @@ export const DataManagementModal: React.FC<DataManagementModalProps> = ({
     if (!file) return;
     setBusy(true);
     setErrorMsg('');
-    setStatusMsg('');
+    setStatusMsg('Importando pacientes para o Firestore, aguarde...');
+    setFailedList([]);
     try {
       const text = await file.text();
-      const res = await importLegacyBackupToFirestore(user, authorizedUids, text);
-      setStatusMsg(
-        `Importação concluída: ${res.importedPatients} paciente(s) migrado(s) para o Firestore.`
-      );
+      const res = await importLegacyBackupToFirestore(user, authorizedUids, text, {
+        existingPatients: allPatients,
+        skipDuplicates,
+      });
+
+      if (res.totalInFile === 0) {
+        setStatusMsg('');
+        setErrorMsg('Nenhum paciente encontrado neste arquivo JSON.');
+        return;
+      }
+
+      const parts: string[] = [`${res.importedPatients} paciente(s) importado(s)`];
+      if (res.skippedDuplicates > 0) {
+        parts.push(`${res.skippedDuplicates} já existente(s) ignorado(s)`);
+      }
+      if (res.failedPatients.length > 0) {
+        parts.push(`${res.failedPatients.length} com falha`);
+        setFailedList(res.failedPatients);
+        setErrorMsg('Alguns registros não puderam ser importados. Verifique os detalhes abaixo.');
+      }
+      setStatusMsg(`Importação concluída (${res.totalInFile} no arquivo): ${parts.join(' · ')}.`);
     } catch (err) {
+      setStatusMsg('');
       setErrorMsg(
         err instanceof Error ? err.message : 'Arquivo inválido ou falha ao importar para o Firestore.'
       );
@@ -218,8 +242,17 @@ export const DataManagementModal: React.FC<DataManagementModalProps> = ({
           </div>
         )}
         {errorMsg && (
-          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium">
-            {errorMsg}
+          <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-800 font-medium space-y-1.5">
+            <div>{errorMsg}</div>
+            {failedList.length > 0 && (
+              <ul className="list-disc pl-4 space-y-1 font-normal text-rose-700 max-h-32 overflow-y-auto">
+                {failedList.map((item, idx) => (
+                  <li key={`${item.nome}-${idx}`}>
+                    <strong>{item.nome}:</strong> {item.reason}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
         )}
 
@@ -260,6 +293,15 @@ export const DataManagementModal: React.FC<DataManagementModalProps> = ({
               className="hidden"
             />
           </div>
+          <label className="flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none pt-0.5">
+            <input
+              type="checkbox"
+              checked={skipDuplicates}
+              onChange={(ev) => setSkipDuplicates(ev.target.checked)}
+              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+            />
+            <span>Ignorar pacientes já cadastrados (evita duplicatas ao reimportar o arquivo)</span>
+          </label>
         </div>
 
         {/* Acesso da Equipe */}
