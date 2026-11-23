@@ -15,7 +15,9 @@ import { AuthScreen } from './components/AuthScreen';
 import { DataManagementModal } from './components/DataManagementModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MedicationMap } from './components/MedicationMap';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { PatientForm } from './components/PatientForm';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import {
   BoletimModal,
   CareLevelModal,
@@ -249,9 +251,15 @@ function ClinicalWorkspace() {
           <button
             type="button"
             onClick={() => setActiveTab('pacientes')}
-            className="text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2.5 text-base sm:text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Internação Vet HVA
+            <img
+              src="/pwa-192x192.png"
+              alt="Internação Vet HVA"
+              referrerPolicy="no-referrer"
+              className="h-8 w-8 rounded-lg border border-slate-200 object-cover shrink-0"
+            />
+            <span>Internação Vet HVA</span>
           </button>
 
           <nav
@@ -285,6 +293,7 @@ function ClinicalWorkspace() {
           </nav>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <PWAInstallButton />
             <button
               type="button"
               onClick={() => setModal({ type: 'dados' })}
@@ -766,6 +775,8 @@ function ClinicalWorkspace() {
           onClose={() => setModal(null)}
         />
       )}
+
+      <OfflineIndicator />
     </div>
   );
 }

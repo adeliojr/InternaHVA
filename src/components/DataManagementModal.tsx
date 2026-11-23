@@ -13,6 +13,7 @@ import {
   isAdminUser,
   updateHospitalTeamUids,
 } from '../services/firestoreService';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface DataManagementModalProps {
   user: User;
@@ -303,6 +304,8 @@ export const DataManagementModal: React.FC<DataManagementModalProps> = ({
             <span>Ignorar pacientes já cadastrados (evita duplicatas ao reimportar o arquivo)</span>
           </label>
         </div>
+
+        <PWAInstallButton variant="card" />
 
         {/* Acesso da Equipe */}
         <div className="border-t border-slate-200 pt-5 space-y-3">

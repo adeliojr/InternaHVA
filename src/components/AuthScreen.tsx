@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { signInWithPopup } from 'firebase/auth';
-import { ShieldCheck, Stethoscope } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { auth, googleProvider } from '../firebase/config';
+import { PWAInstallButton } from './PWAInstallButton';
 
 export const AuthScreen: React.FC = () => {
   const [loading, setLoading] = useState(false);
@@ -36,9 +37,12 @@ export const AuthScreen: React.FC = () => {
     <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
       <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-8">
         <div className="flex items-center gap-3 mb-6">
-          <div className="h-11 w-11 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-            <Stethoscope className="h-6 w-6" />
-          </div>
+          <img
+            src="/pwa-192x192.png"
+            alt="Ícone Hospital Veterinário Araújo"
+            referrerPolicy="no-referrer"
+            className="h-12 w-12 rounded-xl border border-slate-200 shrink-0 object-cover"
+          />
           <div>
             <h1 className="text-xl font-bold text-slate-900 leading-tight">
               Hospital Veterinário Araújo
@@ -78,6 +82,8 @@ export const AuthScreen: React.FC = () => {
           >
             <span>{loading ? 'Conectando...' : 'Entrar com Google'}</span>
           </button>
+
+          <PWAInstallButton variant="card" />
         </div>
       </div>
     </div>
