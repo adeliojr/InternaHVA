@@ -121,6 +121,23 @@ export interface HospitalSettingsRecord {
   updatedAt?: unknown;
 }
 
+export type HighCostThresholdMode = 'sempre' | 'dose_maior' | 'dose_igual_maior' | 'total_maior';
+export type HighCostUnit = 'ml' | 'mg' | 'ampola' | 'ui' | 'g';
+
+export interface HighCostMedicationConfig {
+  id: string;
+  settingId: string;
+  ownerId: string;
+  authorizedUids: string[];
+  nome: string;
+  criterio: HighCostThresholdMode;
+  volumeLimite: number;
+  unidade: HighCostUnit;
+  observacao?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface PatientBundle {
   patient: PatientRecord;
   telefone: string;
@@ -144,6 +161,7 @@ export const FIELD_LIMITS = {
   medNomeMax: 160,
   medDoseMax: 80,
   medFluidoMax: 300,
+  highCostObsMax: 300,
   evalObsMax: 2000,
   authorizedUidsMax: 30,
 } as const;

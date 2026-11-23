@@ -9,6 +9,7 @@
    - Tutor phone numbers (`telefone`) are isolated in `/patients/{patientId}/private/contact` and never stored on the clinical `/patients/{patientId}` document.
 4. **Master Gate & Relational Integrity**:
    - Subcollections (`/patients/{patientId}/private/{docId}`, `/patients/{patientId}/medications/{medicationId}`, `/patients/{patientId}/evaluations/{evaluationId}`) verify parent patient existence and membership via `get()` on `get`, `create`, `update`, and `delete`.
+   - Subcollection `/hospitalSettings/{settingId}/highCostMedications/{medConfigId}` verifies parent `hospitalSettings` existence and membership via `get()` on `get`, `create`, `update`, and `delete`.
    - `/administrations/{administrationId}` verifies parent patient existence via `exists()` on `create`.
 5. **Terminal State Locking**:
    - Once a patient reaches `status: "alta"` or `status: "obito"`, non-admin updates are strictly rejected.

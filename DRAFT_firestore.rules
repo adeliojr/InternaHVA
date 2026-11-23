@@ -55,6 +55,11 @@ service cloud.firestore {
         && isAuthorizedRecord(get(/databases/$(database)/documents/patients/$(patientId)).data);
     }
 
+    function isParentSettingsAuthorized(settingId) {
+      return exists(/databases/$(database)/documents/hospitalSettings/$(settingId))
+        && isAuthorizedRecord(get(/databases/$(database)/documents/hospitalSettings/$(settingId)).data);
+    }
+
     function optString(data, field, maxLen) {
       return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
     }
@@ -89,6 +94,27 @@ service cloud.firestore {
         && data.horarioInicialMedicacoes is int && data.horarioInicialMedicacoes >= 0 && data.horarioInicialMedicacoes <= 23
         && data.alarmesAtivos is bool
         && isAuthorizedList(data.authorizedUids)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHighCostMedication(data, settingId) {
+      return data.keys().hasAll([
+          'settingId', 'ownerId', 'authorizedUids', 'nome', 'criterio',
+          'volumeLimite', 'unidade', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'settingId', 'ownerId', 'authorizedUids', 'nome', 'criterio',
+          'volumeLimite', 'unidade', 'observacao', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.settingId) && data.settingId == settingId
+        && isValidId(data.ownerId)
+        && isAuthorizedList(data.authorizedUids)
+        && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 160
+        && data.criterio is string && data.criterio in ['sempre', 'dose_maior', 'dose_igual_maior', 'total_maior'] && data.criterio.size() <= 30
+        && (data.volumeLimite is int || data.volumeLimite is float) && data.volumeLimite >= 0 && data.volumeLimite <= 100000
+        && data.unidade is string && data.unidade in ['ml', 'mg', 'ampola', 'ui', 'g'] && data.unidade.size() <= 20
+        && optString(data, 'observacao', 300)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -300,6 +326,43 @@ service cloud.firestore {
           (isAuthorizedRecord(existing()) && incoming().diff(existing()).affectedKeys().hasOnly(['horarioInicialMedicacoes', 'alarmesAtivos', 'updatedAt'])) ||
           (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['authorizedUids', 'updatedAt']))
         );
+
+      match /highCostMedications/{medConfigId} {
+        allow get: if isValidId(settingId) && isValidId(medConfigId)
+          && isVerified()
+          && isParentSettingsAuthorized(settingId)
+          && isAuthorizedRecord(existing());
+        allow list: if isVerified() && isAuthorizedRecord(existing());
+        allow create: if isValidId(settingId) && isValidId(medConfigId)
+          && isVerified()
+          && isValidHighCostMedication(incoming(), settingId)
+          && isParentSettingsAuthorized(settingId)
+          && (incoming().ownerId == request.auth.uid || isBootstrappedAdmin())
+          && request.auth.uid in incoming().authorizedUids
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(settingId) && isValidId(medConfigId)
+          && isVerified()
+          && isValidHighCostMedication(incoming(), settingId)
+          && isParentSettingsAuthorized(settingId)
+          && incoming().createdAt == existing().createdAt
+          && incoming().ownerId == existing().ownerId
+          && incoming().settingId == existing().settingId
+          && incoming().updatedAt == request.time
+          && (
+            isBootstrappedAdmin() ||
+            (
+              isAuthorizedRecord(existing()) && (
+                incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'criterio', 'volumeLimite', 'unidade', 'observacao', 'updatedAt']) ||
+                (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['authorizedUids', 'updatedAt']))
+              )
+            )
+          );
+        allow delete: if isValidId(settingId) && isValidId(medConfigId)
+          && isVerified()
+          && isParentSettingsAuthorized(settingId)
+          && (isBootstrappedAdmin() || isAuthorizedRecord(existing()));
+      }
     }
 
     match /patients/{patientId} {

@@ -21,6 +21,9 @@ import {
   type AdministrationRecord,
   type CareLevel,
   type EvaluationRecord,
+  type HighCostMedicationConfig,
+  type HighCostThresholdMode,
+  type HighCostUnit,
   type HospitalSettingsRecord,
   type MedicationRecord,
   type PatientRecord,
@@ -210,6 +213,23 @@ export async function updateHospitalTeamUids(
     for (const pat of activePatients) {
       const merged = sanitizeAuthorizedUids([...pat.authorizedUids, ...cleanUids], pat.ownerId);
       await updateDoc(doc(db, 'patients', pat.id), {
+        authorizedUids: merged,
+        updatedAt: serverTimestamp(),
+      });
+    }
+
+    // Sync high-cost medication configs under this settings workspace
+    const hcSnap = await getDocs(
+      collection(db, 'hospitalSettings', settingId, 'highCostMedications')
+    );
+    for (const hcDoc of hcSnap.docs) {
+      const hcData = hcDoc.data();
+      const hcOwner = String(hcData.ownerId ?? ownerId);
+      const hcExisting = Array.isArray(hcData.authorizedUids)
+        ? (hcData.authorizedUids as string[])
+        : [];
+      const merged = sanitizeAuthorizedUids([...hcExisting, ...cleanUids], hcOwner);
+      await updateDoc(doc(db, 'hospitalSettings', settingId, 'highCostMedications', hcDoc.id), {
         authorizedUids: merged,
         updatedAt: serverTimestamp(),
       });
@@ -1292,4 +1312,518 @@ export async function importLegacyBackupToFirestore(
     skippedDuplicates,
     failedPatients,
   };
+}
+
+// ===== Gestão de Medicamentos de Alto Custo =====
+
+export function subscribeHighCostMedications(
+  settingId: string,
+  user: User,
+  onData: (items: HighCostMedicationConfig[]) => void
+): Unsubscribe {
+  const admin = isAdminUser(user);
+  const path = `hospitalSettings/${settingId}/highCostMedications`;
+  const q = admin
+    ? query(collection(db, 'hospitalSettings', settingId, 'highCostMedications'))
+    : query(
+        collection(db, 'hospitalSettings', settingId, 'highCostMedications'),
+        where('authorizedUids', 'array-contains', user.uid)
+      );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: HighCostMedicationConfig[] = snapshot.docs
+        .map((d) => {
+          const data = d.data();
+          const criterioRaw = String(data.criterio ?? 'sempre');
+          const criterio: HighCostThresholdMode =
+            criterioRaw === 'dose_maior' ||
+            criterioRaw === 'dose_igual_maior' ||
+            criterioRaw === 'total_maior'
+              ? criterioRaw
+              : 'sempre';
+          const unitRaw = String(data.unidade ?? 'ml');
+          const unidade: HighCostUnit =
+            unitRaw === 'mg' ||
+            unitRaw === 'ampola' ||
+            unitRaw === 'ui' ||
+            unitRaw === 'g'
+              ? unitRaw
+              : 'ml';
+
+          return {
+            id: d.id,
+            settingId: String(data.settingId ?? settingId),
+            ownerId: String(data.ownerId ?? ''),
+            authorizedUids: Array.isArray(data.authorizedUids) ? data.authorizedUids : [],
+            nome: String(data.nome ?? ''),
+            criterio,
+            volumeLimite: Number(data.volumeLimite ?? 0),
+            unidade,
+            observacao: data.observacao ? String(data.observacao) : undefined,
+            createdAt: data.createdAt,
+            updatedAt: data.updatedAt,
+          };
+        })
+        .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+      onData(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export interface HighCostMedicationInput {
+  nome: string;
+  criterio: HighCostThresholdMode;
+  volumeLimite: number;
+  unidade: HighCostUnit;
+  observacao?: string;
+}
+
+export async function createHighCostMedication(
+  settingId: string,
+  user: User,
+  teamUids: string[],
+  input: HighCostMedicationInput
+): Promise<string> {
+  const medConfigId = makeDocId('hcmed');
+  const path = `hospitalSettings/${settingId}/highCostMedications/${medConfigId}`;
+  const authorizedUids = sanitizeAuthorizedUids(teamUids, user.uid);
+  const safeVolume =
+    input.criterio === 'sempre'
+      ? 0
+      : Math.max(0, Math.min(100000, Number(input.volumeLimite) || 0));
+
+  const payload: Record<string, unknown> = {
+    settingId,
+    ownerId: user.uid,
+    authorizedUids,
+    nome: clampStr(input.nome, FIELD_LIMITS.medNomeMax) || 'Medicação',
+    criterio: input.criterio,
+    volumeLimite: safeVolume,
+    unidade: input.unidade,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+
+  const cleanObs = clampStr(input.observacao, FIELD_LIMITS.highCostObsMax);
+  if (cleanObs) {
+    payload.observacao = cleanObs;
+  }
+
+  try {
+    await setDoc(
+      doc(db, 'hospitalSettings', settingId, 'highCostMedications', medConfigId),
+      payload
+    );
+    return medConfigId;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function updateHighCostMedication(
+  settingId: string,
+  medConfigId: string,
+  input: HighCostMedicationInput
+): Promise<void> {
+  const path = `hospitalSettings/${settingId}/highCostMedications/${medConfigId}`;
+  const safeVolume =
+    input.criterio === 'sempre'
+      ? 0
+      : Math.max(0, Math.min(100000, Number(input.volumeLimite) || 0));
+
+  const payload: Record<string, unknown> = {
+    nome: clampStr(input.nome, FIELD_LIMITS.medNomeMax) || 'Medicação',
+    criterio: input.criterio,
+    volumeLimite: safeVolume,
+    unidade: input.unidade,
+    observacao: clampStr(input.observacao, FIELD_LIMITS.highCostObsMax),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await updateDoc(
+      doc(db, 'hospitalSettings', settingId, 'highCostMedications', medConfigId),
+      payload
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteHighCostMedication(
+  settingId: string,
+  medConfigId: string
+): Promise<void> {
+  const path = `hospitalSettings/${settingId}/highCostMedications/${medConfigId}`;
+  try {
+    await deleteDoc(doc(db, 'hospitalSettings', settingId, 'highCostMedications', medConfigId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export interface HighCostUsageApplication {
+  dayKey: string;
+  hora: number;
+  appliedByName: string;
+}
+
+export interface HighCostUsageEntry {
+  key: string;
+  patient: PatientRecord;
+  med: MedicationRecord;
+  rule: HighCostMedicationConfig;
+  matchedInFluido: boolean;
+  dosePrescrita: string;
+  parsedDoseValue: number | null;
+  appliedCount: number;
+  totalEstimado: number | null;
+  unidadeEstimada: string;
+  applications: HighCostUsageApplication[];
+  source: 'mapa' | 'prescricao';
+}
+
+function normalizeSearchText(val: string): string {
+  return val
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s+/g, ' ');
+}
+
+function parseDateTextToDayKey(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  const isoMatch = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+  const brMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (brMatch) return `${brMatch[3]}-${brMatch[2]}-${brMatch[1]}`;
+  return null;
+}
+
+function timestampToDayKey(ts: unknown): string | null {
+  if (!ts || typeof ts !== 'object') return null;
+  const maybe = ts as { toDate?: () => Date };
+  if (typeof maybe.toDate === 'function') {
+    return formatarDataChave(maybe.toDate());
+  }
+  return null;
+}
+
+function normalizeDoseUnit(rawUnit: string): HighCostUnit | 'other' {
+  const u = normalizeSearchText(rawUnit);
+  if (u === 'ml' || u === 'mls') return 'ml';
+  if (u === 'mg') return 'mg';
+  if (u === 'amp' || u === 'ampola' || u === 'ampolas') return 'ampola';
+  if (u === 'ui' || u === 'u.i' || u === 'u.i.' || u === 'u') return 'ui';
+  if (u === 'g' || u === 'gr' || u === 'grama' || u === 'gramas') return 'g';
+  return 'other';
+}
+
+function parseDoseForRule(
+  doseStr: string,
+  targetUnit: HighCostUnit
+): { value: number | null; compatible: boolean; detectedUnit: string } {
+  const clean = doseStr.trim();
+  if (!clean) return { value: null, compatible: false, detectedUnit: '' };
+
+  // Find all "<number> <optional unit>" tokens
+  const regex = /(\d+(?:[.,]\d+)?)\s*([a-zA-ZÀ-ÿ.]+)?/g;
+  const tokens: { value: number; unitRaw: string; normUnit: HighCostUnit | 'other' | null }[] = [];
+
+  let match: RegExpExecArray | null = regex.exec(clean);
+  while (match !== null) {
+    const num = Number(match[1].replace(',', '.'));
+    const unitRaw = match[2] || '';
+    const normUnit = unitRaw ? normalizeDoseUnit(unitRaw) : null;
+    if (Number.isFinite(num)) {
+      tokens.push({ value: num, unitRaw, normUnit });
+    }
+    match = regex.exec(clean);
+  }
+
+  if (tokens.length === 0) {
+    return { value: null, compatible: false, detectedUnit: '' };
+  }
+
+  // Prefer token matching the configured targetUnit
+  const exactUnitToken = tokens.find((t) => t.normUnit === targetUnit);
+  if (exactUnitToken) {
+    return {
+      value: exactUnitToken.value,
+      compatible: true,
+      detectedUnit: exactUnitToken.unitRaw || targetUnit,
+    };
+  }
+
+  // If the dose string has a bare number without unit (e.g. "2,5")
+  const unitlessToken = tokens.find((t) => t.normUnit === null);
+  if (unitlessToken && tokens.every((t) => t.normUnit === null)) {
+    return {
+      value: unitlessToken.value,
+      compatible: true,
+      detectedUnit: targetUnit,
+    };
+  }
+
+  // Different unit (e.g., prescribed in mg while rule is in ml)
+  const first = tokens[0];
+  return {
+    value: first.value,
+    compatible: false,
+    detectedUnit: first.unitRaw,
+  };
+}
+
+function medicationMatchesRule(
+  med: MedicationRecord,
+  rule: HighCostMedicationConfig
+): { matched: boolean; inFluido: boolean } {
+  const ruleNorm = normalizeSearchText(rule.nome);
+  if (!ruleNorm) return { matched: false, inFluido: false };
+
+  const medNorm = normalizeSearchText(med.nome);
+  if (medNorm === ruleNorm || (ruleNorm.length >= 3 && medNorm.includes(ruleNorm))) {
+    return { matched: true, inFluido: false };
+  }
+
+  if (med.tipo === 'fluidoterapia' && med.medicacoesFluido) {
+    const fluidoNorm = normalizeSearchText(med.medicacoesFluido);
+    if (fluidoNorm.includes(ruleNorm)) {
+      return { matched: true, inFluido: true };
+    }
+  }
+
+  return { matched: false, inFluido: false };
+}
+
+export async function queryHighCostMedicationUsage(
+  user: User,
+  allPatients: PatientRecord[],
+  knownMedsByPatient: Record<string, MedicationRecord[]>,
+  rules: HighCostMedicationConfig[],
+  startDate: string,
+  endDate: string,
+  includeUncheckedPrescriptions = true
+): Promise<HighCostUsageEntry[]> {
+  if (rules.length === 0 || !startDate || !endDate || startDate > endDate) {
+    return [];
+  }
+
+  const admin = isAdminUser(user);
+  const admPath = 'administrations';
+  let administrations: AdministrationRecord[] = [];
+
+  try {
+    const admQuery = admin
+      ? query(
+          collection(db, 'administrations'),
+          where('dayKey', '>=', startDate),
+          where('dayKey', '<=', endDate)
+        )
+      : query(
+          collection(db, 'administrations'),
+          where('authorizedUids', 'array-contains', user.uid)
+        );
+
+    const admSnap = await getDocs(admQuery);
+    administrations = admSnap.docs
+      .map((d) => {
+        const data = d.data();
+        return {
+          id: d.id,
+          patientId: String(data.patientId ?? ''),
+          ownerId: String(data.ownerId ?? ''),
+          authorizedUids: Array.isArray(data.authorizedUids) ? data.authorizedUids : [],
+          dayKey: String(data.dayKey ?? ''),
+          medId: String(data.medId ?? ''),
+          medNome: String(data.medNome ?? ''),
+          hora: Number(data.hora ?? 0),
+          applied: Boolean(data.applied),
+          appliedBy: String(data.appliedBy ?? ''),
+          appliedByName: String(data.appliedByName ?? ''),
+          createdAt: data.createdAt,
+          updatedAt: data.updatedAt,
+        };
+      })
+      .filter((a) => a.applied && a.dayKey >= startDate && a.dayKey <= endDate);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, admPath);
+  }
+
+  // Group confirmed administrations by patientId + medId
+  const adminsByPatientMed = new Map<string, AdministrationRecord[]>();
+  const patientIdsWithAdmins = new Set<string>();
+  administrations.forEach((adm) => {
+    patientIdsWithAdmins.add(adm.patientId);
+    const key = `${adm.patientId}::${adm.medId}`;
+    const arr = adminsByPatientMed.get(key) || [];
+    arr.push(adm);
+    adminsByPatientMed.set(key, arr);
+  });
+
+  const patientMap = new Map<string, PatientRecord>();
+  allPatients.forEach((p) => patientMap.set(p.id, p));
+
+  const todayKey = formatarDataChave(new Date());
+
+  // Determine which patients need medication inspection
+  const targetPatientIds = new Set<string>(patientIdsWithAdmins);
+  if (includeUncheckedPrescriptions) {
+    allPatients.forEach((p) => {
+      const admDate =
+        parseDateTextToDayKey(p.dataInternacao) || timestampToDayKey(p.createdAt) || '0000-00-00';
+      const endOutcome =
+        p.status === 'internado'
+          ? todayKey
+          : parseDateTextToDayKey(p.dataDesfecho) || timestampToDayKey(p.updatedAt) || todayKey;
+      if (admDate <= endDate && endOutcome >= startDate) {
+        targetPatientIds.add(p.id);
+      }
+    });
+  }
+
+  // Fetch medications for any target patient not already subscribed in memory
+  const medsMap: Record<string, MedicationRecord[]> = { ...knownMedsByPatient };
+  const missingPatientIds = Array.from(targetPatientIds).filter((pid) => !medsMap[pid]);
+
+  await Promise.all(
+    missingPatientIds.map(async (pid) => {
+      const medPath = `patients/${pid}/medications`;
+      try {
+        const medsQ = admin
+          ? query(collection(db, 'patients', pid, 'medications'))
+          : query(
+              collection(db, 'patients', pid, 'medications'),
+              where('authorizedUids', 'array-contains', user.uid)
+            );
+        const snap = await getDocs(medsQ);
+        medsMap[pid] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            patientId: String(data.patientId ?? pid),
+            ownerId: String(data.ownerId ?? ''),
+            authorizedUids: Array.isArray(data.authorizedUids) ? data.authorizedUids : [],
+            tipo: data.tipo === 'fluidoterapia' ? 'fluidoterapia' : 'medicacao',
+            nome: String(data.nome ?? ''),
+            dose: String(data.dose ?? ''),
+            intervalo: String(data.intervalo ?? '24'),
+            via: String(data.via ?? 'IV'),
+            horarioInicial: Number(data.horarioInicial ?? 9),
+            dataInicio: data.dataInicio ? String(data.dataInicio) : undefined,
+            medicacoesFluido: data.medicacoesFluido ? String(data.medicacoesFluido) : undefined,
+            status: data.status === 'removida' ? 'removida' : 'ativa',
+            dataRemocao: data.dataRemocao ? String(data.dataRemocao) : undefined,
+            createdAt: data.createdAt,
+            updatedAt: data.updatedAt,
+          };
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.LIST, medPath);
+      }
+    })
+  );
+
+  const entries: HighCostUsageEntry[] = [];
+
+  targetPatientIds.forEach((pid) => {
+    const patient = patientMap.get(pid);
+    if (!patient) return;
+    const patMeds = medsMap[pid] || [];
+
+    patMeds.forEach((med) => {
+      const admList = (adminsByPatientMed.get(`${pid}::${med.id}`) || []).sort((a, b) =>
+        a.dayKey === b.dayKey ? a.hora - b.hora : a.dayKey.localeCompare(b.dayKey)
+      );
+      const hasConfirmedAdmins = admList.length > 0;
+
+      if (!hasConfirmedAdmins) {
+        if (!includeUncheckedPrescriptions) return;
+        const medStart =
+          parseDateTextToDayKey(med.dataInicio) ||
+          timestampToDayKey(med.createdAt) ||
+          parseDateTextToDayKey(patient.dataInternacao) ||
+          '0000-00-00';
+        const medEnd =
+          med.status === 'removida'
+            ? parseDateTextToDayKey(med.dataRemocao) ||
+              timestampToDayKey(med.updatedAt) ||
+              todayKey
+            : patient.status === 'internado'
+              ? todayKey
+              : parseDateTextToDayKey(patient.dataDesfecho) || todayKey;
+
+        if (medStart > endDate || medEnd < startDate) {
+          return;
+        }
+      }
+
+      for (const rule of rules) {
+        const matchInfo = medicationMatchesRule(med, rule);
+        if (!matchInfo.matched) continue;
+
+        const parsed = parseDoseForRule(med.dose, rule.unidade);
+        const appliedCount = admList.length;
+        const totalEstimado =
+          !matchInfo.inFluido && parsed.value !== null && parsed.compatible && appliedCount > 0
+            ? Number((parsed.value * appliedCount).toFixed(2))
+            : null;
+
+        let qualifies = false;
+        if (rule.criterio === 'sempre') {
+          qualifies = true;
+        } else if (matchInfo.inFluido) {
+          // For fluid therapy additives, dose represents infusion rate ml/h, so include so user can review
+          qualifies = true;
+        } else if (parsed.value !== null && parsed.compatible) {
+          if (rule.criterio === 'dose_maior') {
+            qualifies = parsed.value > rule.volumeLimite;
+          } else if (rule.criterio === 'dose_igual_maior') {
+            qualifies = parsed.value >= rule.volumeLimite;
+          } else if (rule.criterio === 'total_maior') {
+            const qtyToCompare =
+              appliedCount > 0 ? parsed.value * appliedCount : parsed.value;
+            qualifies = qtyToCompare > rule.volumeLimite;
+          }
+        }
+
+        if (!qualifies) continue;
+
+        entries.push({
+          key: `${pid}::${med.id}::${rule.id}`,
+          patient,
+          med,
+          rule,
+          matchedInFluido: matchInfo.inFluido,
+          dosePrescrita: matchInfo.inFluido
+            ? `${med.dose} ml/h (${med.medicacoesFluido || ''})`
+            : med.dose,
+          parsedDoseValue: matchInfo.inFluido ? null : parsed.value,
+          appliedCount,
+          totalEstimado,
+          unidadeEstimada: parsed.detectedUnit || rule.unidade,
+          applications: admList.map((a) => ({
+            dayKey: a.dayKey,
+            hora: a.hora,
+            appliedByName: a.appliedByName,
+          })),
+          source: hasConfirmedAdmins ? 'mapa' : 'prescricao',
+        });
+        // Avoid duplicating same med across multiple overlapping rules
+        break;
+      }
+    });
+  });
+
+  return entries.sort((a, b) => {
+    if (b.appliedCount !== a.appliedCount) return b.appliedCount - a.appliedCount;
+    return a.patient.nome.localeCompare(b.patient.nome, 'pt-BR');
+  });
 }

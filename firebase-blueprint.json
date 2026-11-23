@@ -91,6 +91,68 @@
       },
       "required": ["ownerId", "horarioInicialMedicacoes", "alarmesAtivos", "authorizedUids", "createdAt", "updatedAt"]
     },
+    "HighCostMedicationConfig": {
+      "title": "HighCostMedicationConfig",
+      "description": "Configured high-cost medication rule with volume/ampoule threshold for management reporting",
+      "type": "object",
+      "properties": {
+        "settingId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorizedUids": {
+          "type": "array",
+          "description": "Bounded list (max 30) of authorized staff UIDs"
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "criterio": {
+          "type": "string",
+          "enum": ["sempre", "dose_maior", "dose_igual_maior", "total_maior"]
+        },
+        "volumeLimite": {
+          "type": "number"
+        },
+        "unidade": {
+          "type": "string",
+          "enum": ["ml", "mg", "ampola", "ui", "g"]
+        },
+        "observacao": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "settingId",
+        "ownerId",
+        "authorizedUids",
+        "nome",
+        "criterio",
+        "volumeLimite",
+        "unidade",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
     "Patient": {
       "title": "Patient",
       "description": "Hospitalized veterinary patient record without sensitive tutor phone PII",
@@ -487,6 +549,10 @@
     "/hospitalSettings/{settingId}": {
       "schema": { "$ref": "#/entities/HospitalSettings" },
       "description": "Workspace operational settings and team access list"
+    },
+    "/hospitalSettings/{settingId}/highCostMedications/{medConfigId}": {
+      "schema": { "$ref": "#/entities/HighCostMedicationConfig" },
+      "description": "High-cost medication rules and ampoule volume thresholds per hospital workspace"
     },
     "/patients/{patientId}": {
       "schema": { "$ref": "#/entities/Patient" },

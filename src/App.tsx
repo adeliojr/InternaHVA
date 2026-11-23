@@ -14,6 +14,7 @@ import {
 import { AuthScreen } from './components/AuthScreen';
 import { DataManagementModal } from './components/DataManagementModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { HighCostMedicationsModal } from './components/HighCostMedicationsModal';
 import { MedicationMap } from './components/MedicationMap';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PatientForm } from './components/PatientForm';
@@ -57,6 +58,7 @@ type ModalState =
   | { type: 'boletim'; patient: PatientRecord; mode: 'vet' | 'tutor' }
   | { type: 'outcome'; patient: PatientRecord; mode: 'alta' | 'obito' | 'view-archive' }
   | { type: 'dados' }
+  | { type: 'alto-custo' }
   | null;
 
 function ClinicalWorkspace() {
@@ -772,6 +774,16 @@ function ClinicalWorkspace() {
           allPatients={patients}
           medsByPatient={medsByPatient}
           evalsByPatient={evalsByPatient}
+          onOpenHighCost={() => setModal({ type: 'alto-custo' })}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal?.type === 'alto-custo' && (
+        <HighCostMedicationsModal
+          user={user}
+          settings={settings}
+          allPatients={patients}
+          medsByPatient={medsByPatient}
           onClose={() => setModal(null)}
         />
       )}

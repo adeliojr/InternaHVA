@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { Check, Copy, Download, Upload, Users, X } from 'lucide-react';
+import { Check, CircleDollarSign, Copy, Download, Upload, Users, X } from 'lucide-react';
 import type {
   EvaluationRecord,
   HospitalSettingsRecord,
@@ -22,6 +22,7 @@ interface DataManagementModalProps {
   allPatients: PatientRecord[];
   medsByPatient: Record<string, MedicationRecord[]>;
   evalsByPatient: Record<string, EvaluationRecord[]>;
+  onOpenHighCost: () => void;
   onClose: () => void;
 }
 
@@ -30,6 +31,7 @@ export const DataManagementModal: React.FC<DataManagementModalProps> = ({
   settings,
   activePatients,
   allPatients,
+  onOpenHighCost,
   onClose,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -303,6 +305,29 @@ export const DataManagementModal: React.FC<DataManagementModalProps> = ({
             />
             <span>Ignorar pacientes já cadastrados (evita duplicatas ao reimportar o arquivo)</span>
           </label>
+        </div>
+
+        {/* Gestão de Medicamentos de Alto Custo */}
+        <div className="space-y-2.5 border-t border-slate-200 pt-4">
+          <h4 className="text-sm font-semibold text-slate-900">Auditoria e Custos</h4>
+          <button
+            type="button"
+            onClick={onOpenHighCost}
+            className="w-full flex items-center justify-between gap-3 p-3.5 border border-amber-200 bg-amber-50/60 hover:bg-amber-50 rounded-xl text-left transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="h-9 w-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <CircleDollarSign className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-semibold text-slate-900">Medicamentos Alto Custo</div>
+                <div className="text-xs text-slate-600">
+                  Configurar fármacos/ampolas e buscar pacientes que utilizaram por período
+                </div>
+              </div>
+            </div>
+            <span className="text-xs font-semibold text-amber-800 shrink-0">Abrir</span>
+          </button>
         </div>
 
         <PWAInstallButton variant="card" />
