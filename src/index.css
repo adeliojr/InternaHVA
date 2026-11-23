@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-body);
+    background-color: #f8fafc;
+    color: #0f172a;
+  }
+
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Nível de assistência spheres */
+.nivel-bolinha {
+  display: inline-block;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  box-shadow: inset 0 -2px 4px rgba(0, 0, 0, 0.22), 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+.nivel-1 { background: radial-gradient(circle at 35% 30%, #6fe3b8, #1aa67d 60%, #0f7c5c); }
+.nivel-2 { background: radial-gradient(circle at 35% 30%, #ffe98a, #f6bd00 60%, #d99a00); }
+.nivel-3 { background: radial-gradient(circle at 35% 30%, #ff93a4, #e0405a 60%, #b82a42); }
+.nivel-4 { background: radial-gradient(circle at 35% 30%, #6a6a74, #2a2a30 60%, #0d0d10); }
+.nivel-0 { background: #cbd5e1; }

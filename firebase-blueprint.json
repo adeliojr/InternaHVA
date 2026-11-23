@@ -1,0 +1,512 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public clinician profile for hospital staff identification",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": ["veterinario", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Private clinician PII isolated from public reads",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "HospitalSettings": {
+      "title": "HospitalSettings",
+      "description": "Global/workspace operational configuration such as medication start hour and authorized team UIDs",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "horarioInicialMedicacoes": {
+          "type": "integer",
+          "description": "Default start hour (0-23) for the 24h medication schedule"
+        },
+        "alarmesAtivos": {
+          "type": "boolean"
+        },
+        "authorizedUids": {
+          "type": "array",
+          "description": "Bounded list (max 30) of authorized staff UIDs"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "horarioInicialMedicacoes", "alarmesAtivos", "authorizedUids", "createdAt", "updatedAt"]
+    },
+    "Patient": {
+      "title": "Patient",
+      "description": "Hospitalized veterinary patient record without sensitive tutor phone PII",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorizedUids": {
+          "type": "array",
+          "description": "Bounded list (max 30) of authorized staff UIDs"
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "especie": {
+          "type": "string",
+          "enum": ["Canina", "Felina", "Silvestres", "Outras"]
+        },
+        "raca": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "idade": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "peso": {
+          "type": "number"
+        },
+        "sexo": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "indocil": {
+          "type": "boolean"
+        },
+        "tutorNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "veterinario": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "baia": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "nivelAssistencia": {
+          "type": "integer",
+          "description": "Care level from 1 (low) to 4 (critical)"
+        },
+        "diagnostico": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "pertences": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "sintomasIniciais": {
+          "type": "array",
+          "description": "Bounded list (max 25) of initial symptoms"
+        },
+        "dataInternacao": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "status": {
+          "type": "string",
+          "enum": ["internado", "alta", "obito"]
+        },
+        "dataDesfecho": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "foiEutanasia": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "authorizedUids",
+        "nome",
+        "especie",
+        "peso",
+        "indocil",
+        "tutorNome",
+        "veterinario",
+        "baia",
+        "nivelAssistencia",
+        "sintomasIniciais",
+        "dataInternacao",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PatientPrivateTutor": {
+      "title": "PatientPrivateTutor",
+      "description": "Isolated tutor contact PII (phone number) under patient private subcollection",
+      "type": "object",
+      "properties": {
+        "patientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorizedUids": {
+          "type": "array"
+        },
+        "telefone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["patientId", "ownerId", "authorizedUids", "telefone", "createdAt", "updatedAt"]
+    },
+    "Medication": {
+      "title": "Medication",
+      "description": "Prescribed medication or fluid therapy item for a patient",
+      "type": "object",
+      "properties": {
+        "patientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorizedUids": {
+          "type": "array"
+        },
+        "tipo": {
+          "type": "string",
+          "enum": ["medicacao", "fluidoterapia"]
+        },
+        "nome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "dose": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "intervalo": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "via": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "horarioInicial": {
+          "type": "integer"
+        },
+        "dataInicio": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "medicacoesFluido": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ativa", "removida"]
+        },
+        "dataRemocao": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "patientId",
+        "ownerId",
+        "authorizedUids",
+        "tipo",
+        "nome",
+        "dose",
+        "intervalo",
+        "via",
+        "horarioInicial",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Evaluation": {
+      "title": "Evaluation",
+      "description": "Clinical parameter evaluation recorded during a shift",
+      "type": "object",
+      "properties": {
+        "patientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorizedUids": {
+          "type": "array"
+        },
+        "dataHora": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "periodo": {
+          "type": "string",
+          "enum": ["Manhã", "Tarde", "Noite", "Madrugada"]
+        },
+        "fc": { "type": "string", "maxLength": 20 },
+        "fr": { "type": "string", "maxLength": 20 },
+        "temp": { "type": "string", "maxLength": 20 },
+        "tpc": { "type": "string", "maxLength": 20 },
+        "pa": { "type": "string", "maxLength": 20 },
+        "peso": { "type": "string", "maxLength": 20 },
+        "glicemia": { "type": "string", "maxLength": 20 },
+        "hidratacao": { "type": "string", "maxLength": 60 },
+        "mucosas": { "type": "string", "maxLength": 60 },
+        "alimentacao": { "type": "string", "maxLength": 80 },
+        "tipoAlimento": { "type": "string", "maxLength": 80 },
+        "ingestaoHidrica": { "type": "string", "maxLength": 80 },
+        "miccao": { "type": "string", "maxLength": 80 },
+        "defecacao": { "type": "string", "maxLength": 80 },
+        "vomito": { "type": "string", "maxLength": 80 },
+        "diarreia": { "type": "string", "maxLength": 80 },
+        "dispneia": { "type": "string", "maxLength": 80 },
+        "tosse": { "type": "string", "maxLength": 80 },
+        "secrecao": { "type": "string", "maxLength": 80 },
+        "atitude": { "type": "string", "maxLength": 80 },
+        "deambulacao": { "type": "string", "maxLength": 80 },
+        "dor": { "type": "string", "maxLength": 80 },
+        "evolucaoSintomas": { "type": "object" },
+        "obs": { "type": "string", "maxLength": 2000 },
+        "registradoPor": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "patientId",
+        "ownerId",
+        "authorizedUids",
+        "dataHora",
+        "periodo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Administration": {
+      "title": "Administration",
+      "description": "Medication dose administration record for a specific day and hour",
+      "type": "object",
+      "properties": {
+        "patientId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorizedUids": {
+          "type": "array"
+        },
+        "dayKey": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "medId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "medNome": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "hora": {
+          "type": "integer"
+        },
+        "applied": {
+          "type": "boolean"
+        },
+        "appliedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "appliedByName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "patientId",
+        "ownerId",
+        "authorizedUids",
+        "dayKey",
+        "medId",
+        "medNome",
+        "hora",
+        "applied",
+        "appliedBy",
+        "appliedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public clinician profile"
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Private clinician PII (email)"
+    },
+    "/hospitalSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/HospitalSettings" },
+      "description": "Workspace operational settings and team access list"
+    },
+    "/patients/{patientId}": {
+      "schema": { "$ref": "#/entities/Patient" },
+      "description": "Hospitalized veterinary patients (clinical fields only, phone PII isolated)"
+    },
+    "/patients/{patientId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PatientPrivateTutor" },
+      "description": "Isolated tutor contact PII (phone number)"
+    },
+    "/patients/{patientId}/medications/{medicationId}": {
+      "schema": { "$ref": "#/entities/Medication" },
+      "description": "Prescribed medications and fluid therapy per patient"
+    },
+    "/patients/{patientId}/evaluations/{evaluationId}": {
+      "schema": { "$ref": "#/entities/Evaluation" },
+      "description": "Clinical parameter evaluations per patient"
+    },
+    "/administrations/{administrationId}": {
+      "schema": { "$ref": "#/entities/Administration" },
+      "description": "Daily medication administration log entries"
+    }
+  }
+}
