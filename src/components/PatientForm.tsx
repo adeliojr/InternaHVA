@@ -335,7 +335,12 @@ export const PatientForm: React.FC<PatientFormProps> = ({ onSubmit, onCancel }) 
                     }`}
                   >
                     <span className={`nivel-bolinha ${info.dotClass} w-5 h-5`} />
-                    <span>{info.label}</span>
+                    <div className="text-left">
+                      <div className="leading-tight">{info.label}</div>
+                      <div className="text-[11px] font-normal text-slate-500 leading-tight">
+                        {info.shortLabel}
+                      </div>
+                    </div>
                   </button>
                 );
               })}
