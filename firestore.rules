@@ -98,22 +98,39 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPriceTier(tier) {
+      return tier is map
+        && tier.keys().hasAll(['ate', 'label', 'valor'])
+        && tier.keys().hasOnly(['ate', 'label', 'valor', 'valorPercentual'])
+        && (tier.ate is int || tier.ate is float) && tier.ate >= 0 && tier.ate <= 100000
+        && tier.label is string && tier.label.size() >= 1 && tier.label.size() <= 60
+        && (tier.valor is int || tier.valor is float) && tier.valor >= 0 && tier.valor <= 100000
+        && (!('valorPercentual' in tier) || ((tier.valorPercentual is int || tier.valorPercentual is float) && tier.valorPercentual >= 0 && tier.valorPercentual <= 100000));
+    }
+
     function isValidHighCostMedication(data, settingId) {
       return data.keys().hasAll([
           'settingId', 'ownerId', 'authorizedUids', 'nome', 'criterio',
           'volumeLimite', 'unidade', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'settingId', 'ownerId', 'authorizedUids', 'nome', 'criterio',
-          'volumeLimite', 'unidade', 'observacao', 'createdAt', 'updatedAt'
+          'settingId', 'ownerId', 'authorizedUids', 'nome', 'aliases', 'criterio',
+          'volumeLimite', 'unidade', 'modeloPreco', 'valorFixo', 'valorPercentualFixo',
+          'volumeFranquia', 'faixas', 'observacao', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.settingId) && data.settingId == settingId
         && isValidId(data.ownerId)
         && isAuthorizedList(data.authorizedUids)
         && data.nome is string && data.nome.size() >= 1 && data.nome.size() <= 160
+        && optString(data, 'aliases', 200)
         && data.criterio is string && data.criterio in ['sempre', 'dose_maior', 'dose_igual_maior', 'total_maior'] && data.criterio.size() <= 30
         && (data.volumeLimite is int || data.volumeLimite is float) && data.volumeLimite >= 0 && data.volumeLimite <= 100000
         && data.unidade is string && data.unidade in ['ml', 'mg', 'ampola', 'ui', 'g'] && data.unidade.size() <= 20
+        && (!('modeloPreco' in data) || (data.modeloPreco is string && data.modeloPreco in ['fixo', 'faixa_peso', 'faixa_volume', 'excedente_volume'] && data.modeloPreco.size() <= 30))
+        && (!('valorFixo' in data) || ((data.valorFixo is int || data.valorFixo is float) && data.valorFixo >= 0 && data.valorFixo <= 100000))
+        && (!('valorPercentualFixo' in data) || ((data.valorPercentualFixo is int || data.valorPercentualFixo is float) && data.valorPercentualFixo >= 0 && data.valorPercentualFixo <= 100000))
+        && (!('volumeFranquia' in data) || ((data.volumeFranquia is int || data.volumeFranquia is float) && data.volumeFranquia >= 0 && data.volumeFranquia <= 100000))
+        && (!('faixas' in data) || (data.faixas is list && data.faixas.size() <= 20 && (data.faixas.size() == 0 || isValidPriceTier(data.faixas[0]))))
         && optString(data, 'observacao', 300)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -353,7 +370,11 @@ service cloud.firestore {
             isBootstrappedAdmin() ||
             (
               isAuthorizedRecord(existing()) && (
-                incoming().diff(existing()).affectedKeys().hasOnly(['nome', 'criterio', 'volumeLimite', 'unidade', 'observacao', 'updatedAt']) ||
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'nome', 'aliases', 'criterio', 'volumeLimite', 'unidade',
+                  'modeloPreco', 'valorFixo', 'valorPercentualFixo', 'volumeFranquia',
+                  'faixas', 'observacao', 'updatedAt'
+                ]) ||
                 (existing().ownerId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['authorizedUids', 'updatedAt']))
               )
             )

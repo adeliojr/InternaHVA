@@ -93,7 +93,7 @@
     },
     "HighCostMedicationConfig": {
       "title": "HighCostMedicationConfig",
-      "description": "Configured high-cost medication rule with volume/ampoule threshold for management reporting",
+      "description": "Configured high-cost medication rule with volume/ampoule threshold and pricing tiers for management reporting",
       "type": "object",
       "properties": {
         "settingId": {
@@ -117,6 +117,10 @@
           "minLength": 1,
           "maxLength": 160
         },
+        "aliases": {
+          "type": "string",
+          "maxLength": 200
+        },
         "criterio": {
           "type": "string",
           "enum": ["sempre", "dose_maior", "dose_igual_maior", "total_maior"]
@@ -127,6 +131,23 @@
         "unidade": {
           "type": "string",
           "enum": ["ml", "mg", "ampola", "ui", "g"]
+        },
+        "modeloPreco": {
+          "type": "string",
+          "enum": ["fixo", "faixa_peso", "faixa_volume", "excedente_volume"]
+        },
+        "valorFixo": {
+          "type": "number"
+        },
+        "valorPercentualFixo": {
+          "type": "number"
+        },
+        "volumeFranquia": {
+          "type": "number"
+        },
+        "faixas": {
+          "type": "array",
+          "description": "Bounded list (max 20) of pricing tiers by weight or volume"
         },
         "observacao": {
           "type": "string",

@@ -123,6 +123,14 @@ export interface HospitalSettingsRecord {
 
 export type HighCostThresholdMode = 'sempre' | 'dose_maior' | 'dose_igual_maior' | 'total_maior';
 export type HighCostUnit = 'ml' | 'mg' | 'ampola' | 'ui' | 'g';
+export type HighCostPricingMode = 'fixo' | 'faixa_peso' | 'faixa_volume' | 'excedente_volume';
+
+export interface HighCostPriceTier {
+  ate: number;
+  label: string;
+  valor: number;
+  valorPercentual?: number;
+}
 
 export interface HighCostMedicationConfig {
   id: string;
@@ -130,9 +138,15 @@ export interface HighCostMedicationConfig {
   ownerId: string;
   authorizedUids: string[];
   nome: string;
+  aliases?: string;
   criterio: HighCostThresholdMode;
   volumeLimite: number;
   unidade: HighCostUnit;
+  modeloPreco?: HighCostPricingMode;
+  valorFixo?: number;
+  valorPercentualFixo?: number;
+  volumeFranquia?: number;
+  faixas?: HighCostPriceTier[];
   observacao?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -161,6 +175,7 @@ export const FIELD_LIMITS = {
   medNomeMax: 160,
   medDoseMax: 80,
   medFluidoMax: 300,
+  aliasesMax: 200,
   highCostObsMax: 300,
   evalObsMax: 2000,
   authorizedUidsMax: 30,

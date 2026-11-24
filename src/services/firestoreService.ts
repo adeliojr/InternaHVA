@@ -15,6 +15,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { BOOTSTRAPPED_ADMIN_EMAIL, DEFAULT_SETTINGS_DOC_ID } from '../constants/clinical';
+import { DEFAULT_HIGH_COST_TABLE } from '../constants/highCostCatalog';
 import { db, handleFirestoreError, OperationType } from '../firebase/config';
 import {
   FIELD_LIMITS,
@@ -22,6 +23,8 @@ import {
   type CareLevel,
   type EvaluationRecord,
   type HighCostMedicationConfig,
+  type HighCostPriceTier,
+  type HighCostPricingMode,
   type HighCostThresholdMode,
   type HighCostUnit,
   type HospitalSettingsRecord,
@@ -1352,15 +1355,43 @@ export function subscribeHighCostMedications(
               ? unitRaw
               : 'ml';
 
+          const modeloRaw = String(data.modeloPreco ?? 'fixo');
+          const modeloPreco: HighCostPricingMode =
+            modeloRaw === 'faixa_peso' ||
+            modeloRaw === 'faixa_volume' ||
+            modeloRaw === 'excedente_volume'
+              ? modeloRaw
+              : 'fixo';
+
+          const faixas: HighCostPriceTier[] = Array.isArray(data.faixas)
+            ? data.faixas
+                .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object'))
+                .slice(0, 20)
+                .map((t) => ({
+                  ate: Number(t.ate ?? 0),
+                  label: String(t.label ?? ''),
+                  valor: Number(t.valor ?? 0),
+                  valorPercentual:
+                    t.valorPercentual !== undefined ? Number(t.valorPercentual) : undefined,
+                }))
+            : [];
+
           return {
             id: d.id,
             settingId: String(data.settingId ?? settingId),
             ownerId: String(data.ownerId ?? ''),
             authorizedUids: Array.isArray(data.authorizedUids) ? data.authorizedUids : [],
             nome: String(data.nome ?? ''),
+            aliases: data.aliases ? String(data.aliases) : undefined,
             criterio,
             volumeLimite: Number(data.volumeLimite ?? 0),
             unidade,
+            modeloPreco,
+            valorFixo: data.valorFixo !== undefined ? Number(data.valorFixo) : 0,
+            valorPercentualFixo:
+              data.valorPercentualFixo !== undefined ? Number(data.valorPercentualFixo) : 0,
+            volumeFranquia: data.volumeFranquia !== undefined ? Number(data.volumeFranquia) : 0,
+            faixas,
             observacao: data.observacao ? String(data.observacao) : undefined,
             createdAt: data.createdAt,
             updatedAt: data.updatedAt,
@@ -1377,42 +1408,93 @@ export function subscribeHighCostMedications(
 
 export interface HighCostMedicationInput {
   nome: string;
+  aliases?: string;
   criterio: HighCostThresholdMode;
   volumeLimite: number;
   unidade: HighCostUnit;
+  modeloPreco?: HighCostPricingMode;
+  valorFixo?: number;
+  valorPercentualFixo?: number;
+  volumeFranquia?: number;
+  faixas?: HighCostPriceTier[];
   observacao?: string;
+}
+
+function sanitizeMoney(val: number | undefined): number {
+  const n = Number(val ?? 0);
+  if (!Number.isFinite(n) || n < 0) return 0;
+  return Number(Math.min(100000, n).toFixed(2));
+}
+
+function sanitizePriceTiers(tiers?: HighCostPriceTier[]): HighCostPriceTier[] {
+  if (!Array.isArray(tiers)) return [];
+  return tiers
+    .slice(0, 20)
+    .map((t) => {
+      const ate = Number(t.ate);
+      const label = clampStr(t.label, 60);
+      const valor = sanitizeMoney(t.valor);
+      const valorPercentual =
+        t.valorPercentual !== undefined ? sanitizeMoney(t.valorPercentual) : undefined;
+      return {
+        ate: Number.isFinite(ate) && ate >= 0 ? Math.min(100000, ate) : 0,
+        label: label || `Até ${Number.isFinite(ate) ? ate : 0}`,
+        valor,
+        ...(valorPercentual !== undefined ? { valorPercentual } : {}),
+      };
+    })
+    .filter((t) => t.label.length > 0)
+    .sort((a, b) => a.ate - b.ate);
+}
+
+function buildHighCostMutableFields(input: HighCostMedicationInput): Record<string, unknown> {
+  const safeVolume =
+    input.criterio === 'sempre'
+      ? 0
+      : Math.max(0, Math.min(100000, Number(input.volumeLimite) || 0));
+  const modeloPreco: HighCostPricingMode = input.modeloPreco || 'fixo';
+  const cleanAliases = clampStr(input.aliases, FIELD_LIMITS.aliasesMax);
+  const cleanObs = clampStr(input.observacao, FIELD_LIMITS.highCostObsMax);
+  const safeFranquia = Math.max(
+    0,
+    Math.min(100000, Number(input.volumeFranquia ?? safeVolume) || 0)
+  );
+  const cleanFaixas = sanitizePriceTiers(input.faixas);
+
+  return {
+    nome: clampStr(input.nome, FIELD_LIMITS.medNomeMax) || 'Medicação',
+    aliases: cleanAliases,
+    criterio: input.criterio,
+    volumeLimite: safeVolume,
+    unidade: input.unidade,
+    modeloPreco,
+    valorFixo: sanitizeMoney(input.valorFixo),
+    valorPercentualFixo: sanitizeMoney(input.valorPercentualFixo),
+    volumeFranquia: safeFranquia,
+    faixas: cleanFaixas,
+    observacao: cleanObs,
+  };
 }
 
 export async function createHighCostMedication(
   settingId: string,
   user: User,
   teamUids: string[],
-  input: HighCostMedicationInput
+  input: HighCostMedicationInput,
+  customId?: string
 ): Promise<string> {
-  const medConfigId = makeDocId('hcmed');
+  const medConfigId = customId || makeDocId('hcmed');
   const path = `hospitalSettings/${settingId}/highCostMedications/${medConfigId}`;
   const authorizedUids = sanitizeAuthorizedUids(teamUids, user.uid);
-  const safeVolume =
-    input.criterio === 'sempre'
-      ? 0
-      : Math.max(0, Math.min(100000, Number(input.volumeLimite) || 0));
 
   const payload: Record<string, unknown> = {
     settingId,
     ownerId: user.uid,
     authorizedUids,
-    nome: clampStr(input.nome, FIELD_LIMITS.medNomeMax) || 'Medicação',
-    criterio: input.criterio,
-    volumeLimite: safeVolume,
-    unidade: input.unidade,
+    ...buildHighCostMutableFields(input),
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
-
-  const cleanObs = clampStr(input.observacao, FIELD_LIMITS.highCostObsMax);
-  if (cleanObs) {
-    payload.observacao = cleanObs;
-  }
 
   try {
     await setDoc(
@@ -1431,17 +1513,8 @@ export async function updateHighCostMedication(
   input: HighCostMedicationInput
 ): Promise<void> {
   const path = `hospitalSettings/${settingId}/highCostMedications/${medConfigId}`;
-  const safeVolume =
-    input.criterio === 'sempre'
-      ? 0
-      : Math.max(0, Math.min(100000, Number(input.volumeLimite) || 0));
-
   const payload: Record<string, unknown> = {
-    nome: clampStr(input.nome, FIELD_LIMITS.medNomeMax) || 'Medicação',
-    criterio: input.criterio,
-    volumeLimite: safeVolume,
-    unidade: input.unidade,
-    observacao: clampStr(input.observacao, FIELD_LIMITS.highCostObsMax),
+    ...buildHighCostMutableFields(input),
     updatedAt: serverTimestamp(),
   };
 
@@ -1467,6 +1540,58 @@ export async function deleteHighCostMedication(
   }
 }
 
+export async function ensureDefaultHighCostMedications(
+  settingId: string,
+  user: User,
+  teamUids: string[],
+  existingRules: HighCostMedicationConfig[],
+  forceRestoreMissing = false
+): Promise<number> {
+  if (!settingId) return 0;
+  const seedFlagKey = `hva_hc_table_seeded_v1_${settingId}`;
+  if (!forceRestoreMissing && typeof window !== 'undefined') {
+    if (window.localStorage.getItem(seedFlagKey) === '1') {
+      return 0;
+    }
+  }
+
+  const existingNames = new Set(existingRules.map((r) => normalizeSearchText(r.nome)));
+  const existingIds = new Set(existingRules.map((r) => r.id));
+
+  let createdCount = 0;
+  for (const preset of DEFAULT_HIGH_COST_TABLE) {
+    const docId = `preset_${preset.presetKey}`;
+    if (existingIds.has(docId) || existingNames.has(normalizeSearchText(preset.nome))) {
+      continue;
+    }
+    await createHighCostMedication(
+      settingId,
+      user,
+      teamUids,
+      {
+        nome: preset.nome,
+        aliases: preset.aliases,
+        criterio: preset.criterio,
+        volumeLimite: preset.volumeLimite,
+        unidade: preset.unidade,
+        modeloPreco: preset.modeloPreco,
+        valorFixo: preset.valorFixo,
+        valorPercentualFixo: preset.valorPercentualFixo,
+        volumeFranquia: preset.volumeFranquia,
+        faixas: preset.faixas,
+        observacao: preset.observacao,
+      },
+      docId
+    );
+    createdCount += 1;
+  }
+
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(seedFlagKey, '1');
+  }
+  return createdCount;
+}
+
 export interface HighCostUsageApplication {
   dayKey: string;
   hora: number;
@@ -1484,6 +1609,11 @@ export interface HighCostUsageEntry {
   appliedCount: number;
   totalEstimado: number | null;
   unidadeEstimada: string;
+  valorUnitario: number | null;
+  valorPercentualUnitario: number | null;
+  valorTotal: number;
+  valorPercentualTotal: number;
+  faixaAplicadaLabel: string;
   applications: HighCostUsageApplication[];
   source: 'mapa' | 'prescricao';
 }
@@ -1585,22 +1715,145 @@ function medicationMatchesRule(
   med: MedicationRecord,
   rule: HighCostMedicationConfig
 ): { matched: boolean; inFluido: boolean } {
-  const ruleNorm = normalizeSearchText(rule.nome);
-  if (!ruleNorm) return { matched: false, inFluido: false };
+  const candidates = [
+    rule.nome,
+    ...(rule.aliases ? rule.aliases.split(/[,;]+/) : []),
+  ]
+    .map((s) => normalizeSearchText(s))
+    .filter((s) => s.length >= 2);
+
+  if (candidates.length === 0) return { matched: false, inFluido: false };
 
   const medNorm = normalizeSearchText(med.nome);
-  if (medNorm === ruleNorm || (ruleNorm.length >= 3 && medNorm.includes(ruleNorm))) {
-    return { matched: true, inFluido: false };
+  for (const term of candidates) {
+    if (medNorm === term || (term.length >= 3 && medNorm.includes(term))) {
+      return { matched: true, inFluido: false };
+    }
   }
 
   if (med.tipo === 'fluidoterapia' && med.medicacoesFluido) {
     const fluidoNorm = normalizeSearchText(med.medicacoesFluido);
-    if (fluidoNorm.includes(ruleNorm)) {
-      return { matched: true, inFluido: true };
+    for (const term of candidates) {
+      if (term.length >= 3 && fluidoNorm.includes(term)) {
+        return { matched: true, inFluido: true };
+      }
     }
   }
 
   return { matched: false, inFluido: false };
+}
+
+function pickTierForValue(
+  tiers: HighCostPriceTier[],
+  metric: number
+): { tier: HighCostPriceTier; exceededMax: boolean } | null {
+  if (tiers.length === 0) return null;
+  const sorted = [...tiers].sort((a, b) => a.ate - b.ate);
+  for (const t of sorted) {
+    if (metric <= t.ate) {
+      return { tier: t, exceededMax: false };
+    }
+  }
+  return { tier: sorted[sorted.length - 1], exceededMax: true };
+}
+
+function calculateHighCostPricing(
+  rule: HighCostMedicationConfig,
+  patient: PatientRecord,
+  parsedDose: { value: number | null; compatible: boolean },
+  inFluido: boolean
+): {
+  valorUnitario: number | null;
+  valorPercentualUnitario: number | null;
+  faixaAplicadaLabel: string;
+} {
+  const modelo = rule.modeloPreco || 'fixo';
+  const tiers = rule.faixas || [];
+
+  if (modelo === 'fixo') {
+    const val = Number(rule.valorFixo ?? 0);
+    const pct = Number(rule.valorPercentualFixo ?? 0);
+    return {
+      valorUnitario: Number.isFinite(val) ? val : 0,
+      valorPercentualUnitario: Number.isFinite(pct) ? pct : 0,
+      faixaAplicadaLabel: val > 0 ? 'Valor fixo' : 'Sem valor cadastrado',
+    };
+  }
+
+  if (modelo === 'faixa_peso') {
+    const picked = pickTierForValue(tiers, patient.peso);
+    if (!picked) {
+      return {
+        valorUnitario: null,
+        valorPercentualUnitario: null,
+        faixaAplicadaLabel: 'Sem faixas configuradas',
+      };
+    }
+    return {
+      valorUnitario: picked.tier.valor,
+      valorPercentualUnitario: picked.tier.valorPercentual ?? 0,
+      faixaAplicadaLabel: picked.exceededMax
+        ? `${picked.tier.label} (peso ${patient.peso}kg)`
+        : picked.tier.label,
+    };
+  }
+
+  if (modelo === 'faixa_volume') {
+    if (inFluido || parsedDose.value === null || !parsedDose.compatible) {
+      return {
+        valorUnitario: null,
+        valorPercentualUnitario: null,
+        faixaAplicadaLabel: `Conferir dose em ${rule.unidade}`,
+      };
+    }
+    const picked = pickTierForValue(tiers, parsedDose.value);
+    if (!picked) {
+      return {
+        valorUnitario: null,
+        valorPercentualUnitario: null,
+        faixaAplicadaLabel: 'Sem faixas configuradas',
+      };
+    }
+    return {
+      valorUnitario: picked.tier.valor,
+      valorPercentualUnitario: picked.tier.valorPercentual ?? 0,
+      faixaAplicadaLabel: picked.tier.label,
+    };
+  }
+
+  // excedente_volume (ex.: Ceftriaxona - cobrar apenas a diferença acima de 5ml)
+  if (inFluido || parsedDose.value === null || !parsedDose.compatible) {
+    return {
+      valorUnitario: null,
+      valorPercentualUnitario: null,
+      faixaAplicadaLabel: `Conferir dose em ${rule.unidade}`,
+    };
+  }
+
+  const franquia = Number(rule.volumeFranquia ?? rule.volumeLimite ?? 0);
+  const excedente = Number((parsedDose.value - franquia).toFixed(2));
+  if (excedente <= 0) {
+    return {
+      valorUnitario: 0,
+      valorPercentualUnitario: 0,
+      faixaAplicadaLabel: `Dentro da franquia (≤ ${franquia} ${rule.unidade})`,
+    };
+  }
+
+  const picked = pickTierForValue(tiers, excedente);
+  if (!picked) {
+    return {
+      valorUnitario: null,
+      valorPercentualUnitario: null,
+      faixaAplicadaLabel: `Excedente: ${excedente} ${rule.unidade}`,
+    };
+  }
+
+  return {
+    valorUnitario: picked.tier.valor,
+    valorPercentualUnitario: picked.tier.valorPercentual ?? 0,
+    faixaAplicadaLabel: picked.tier.label,
+  };
 }
 
 export async function queryHighCostMedicationUsage(
@@ -1796,6 +2049,16 @@ export async function queryHighCostMedicationUsage(
 
         if (!qualifies) continue;
 
+        const pricing = calculateHighCostPricing(rule, patient, parsed, matchInfo.inFluido);
+        const valorTotal =
+          pricing.valorUnitario !== null && appliedCount > 0
+            ? Number((pricing.valorUnitario * appliedCount).toFixed(2))
+            : 0;
+        const valorPercentualTotal =
+          pricing.valorPercentualUnitario !== null && appliedCount > 0
+            ? Number((pricing.valorPercentualUnitario * appliedCount).toFixed(2))
+            : 0;
+
         entries.push({
           key: `${pid}::${med.id}::${rule.id}`,
           patient,
@@ -1809,6 +2072,11 @@ export async function queryHighCostMedicationUsage(
           appliedCount,
           totalEstimado,
           unidadeEstimada: parsed.detectedUnit || rule.unidade,
+          valorUnitario: pricing.valorUnitario,
+          valorPercentualUnitario: pricing.valorPercentualUnitario,
+          valorTotal,
+          valorPercentualTotal,
+          faixaAplicadaLabel: pricing.faixaAplicadaLabel,
           applications: admList.map((a) => ({
             dayKey: a.dayKey,
             hora: a.hora,
