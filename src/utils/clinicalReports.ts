@@ -15,12 +15,15 @@ export function formatarDataChave(data: Date): string {
   return `${ano}-${mes}-${dia}`;
 }
 
-export function obterPeriodoAtual(data: Date = new Date()): ShiftPeriod {
-  const hora = data.getHours();
+export function obterPeriodoPorHora(hora: number): ShiftPeriod {
   if (hora >= 6 && hora < 12) return 'Manhã';
   if (hora >= 12 && hora < 18) return 'Tarde';
   if (hora >= 18 && hora < 24) return 'Noite';
   return 'Madrugada';
+}
+
+export function obterPeriodoAtual(data: Date = new Date()): ShiftPeriod {
+  return obterPeriodoPorHora(data.getHours());
 }
 
 export function horarioInicialEfetivo(
@@ -86,6 +89,34 @@ export function parseDataHoraBr(dataHora: string): Date | null {
     return null;
   }
   return null;
+}
+
+function getTimestampDate(ts: unknown): Date | null {
+  if (!ts || typeof ts !== 'object') return null;
+  const maybe = ts as { toDate?: () => Date; seconds?: number };
+  if (typeof maybe.toDate === 'function') {
+    const d = maybe.toDate();
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof maybe.seconds === 'number') {
+    return new Date(maybe.seconds * 1000);
+  }
+  return null;
+}
+
+/**
+ * Retorna o timestamp efetivo da avaliação em milissegundos para ordenação cronológica.
+ * Corrige registros legados afetados pelo fuso UTC (quando salvos após 21h BRT com a data do dia seguinte).
+ */
+export function obterTimestampAvaliacao(ev: EvaluationRecord): number {
+  const parsed = parseDataHoraBr(ev.dataHora);
+  const created = getTimestampDate(ev.createdAt);
+  if (parsed && created && parsed.getTime() - created.getTime() > 12 * 60 * 60 * 1000) {
+    return created.getTime();
+  }
+  if (parsed) return parsed.getTime();
+  if (created) return created.getTime();
+  return 0;
 }
 
 export function extrairHoraAvaliacao(dataHora: string): number | null {
@@ -277,15 +308,13 @@ export function gerarBoletimVeterinarioTexto(
 ): string {
   const agora = new Date();
   const ha24h = new Date(agora.getTime() - 24 * 60 * 60 * 1000);
-  const ordenadas = [...avaliacoes].sort((a, b) => {
-    const da = parseDataHoraBr(a.dataHora)?.getTime() ?? 0;
-    const db = parseDataHoraBr(b.dataHora)?.getTime() ?? 0;
-    return da - db;
-  });
+  const ordenadas = [...avaliacoes].sort(
+    (a, b) => obterTimestampAvaliacao(a) - obterTimestampAvaliacao(b)
+  );
 
   const parametros24h = ordenadas.filter((p) => {
-    const d = parseDataHoraBr(p.dataHora);
-    return d ? d >= ha24h : true;
+    const ts = obterTimestampAvaliacao(p);
+    return ts > 0 ? ts >= ha24h.getTime() : true;
   });
 
   const listaParaExibir = parametros24h.length > 0 ? parametros24h : ordenadas.slice(-3);
@@ -373,11 +402,9 @@ export function gerarBoletimTutorTexto(
   medicacoes: MedicationRecord[],
   horarioInicialGlobal: number
 ): string {
-  const ordenadas = [...avaliacoes].sort((a, b) => {
-    const da = parseDataHoraBr(a.dataHora)?.getTime() ?? 0;
-    const db = parseDataHoraBr(b.dataHora)?.getTime() ?? 0;
-    return da - db;
-  });
+  const ordenadas = [...avaliacoes].sort(
+    (a, b) => obterTimestampAvaliacao(a) - obterTimestampAvaliacao(b)
+  );
   const recents = ordenadas.slice(-Math.min(2, ordenadas.length));
   const ativas = medicacoes.filter((m) => m.status === 'ativa');
   const ref = REFERENCIAS_ESPECIE[paciente.especie] || REFERENCIAS_ESPECIE.Canina;
@@ -652,11 +679,9 @@ export function gerarRelatorioAltaTexto(
     historicoStr += `TOTAL DE ADMINISTRAÇÕES REGISTRADAS: ${totalAplicacoes} aplicação(ões)\n`;
   }
 
-  const avsOrdenadas = [...avaliacoes].sort((a, b) => {
-    const da = parseDataHoraBr(a.dataHora)?.getTime() ?? 0;
-    const db = parseDataHoraBr(b.dataHora)?.getTime() ?? 0;
-    return da - db;
-  });
+  const avsOrdenadas = [...avaliacoes].sort(
+    (a, b) => obterTimestampAvaliacao(a) - obterTimestampAvaliacao(b)
+  );
 
   return `RELATÓRIO DE ALTA
 Hospital Veterinário Araújo
@@ -760,11 +785,9 @@ export function gerarRelatorioObitoTexto(
     return `${idx + 1}. ${m.nome} - ${m.dose} - ${m.via} - a cada ${m.intervalo}h (${horariosStr})${remStr}`;
   };
 
-  const avsOrdenadas = [...avaliacoes].sort((a, b) => {
-    const da = parseDataHoraBr(a.dataHora)?.getTime() ?? 0;
-    const db = parseDataHoraBr(b.dataHora)?.getTime() ?? 0;
-    return da - db;
-  });
+  const avsOrdenadas = [...avaliacoes].sort(
+    (a, b) => obterTimestampAvaliacao(a) - obterTimestampAvaliacao(b)
+  );
 
   return `RELATÓRIO DE ${tipoObito}
 Hospital Veterinário Araújo

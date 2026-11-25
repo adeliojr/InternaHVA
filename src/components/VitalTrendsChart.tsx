@@ -1,6 +1,6 @@
 import React from 'react';
 import type { EvaluationRecord } from '../types/vet';
-import { parseDataHoraBr } from '../utils/clinicalReports';
+import { obterTimestampAvaliacao } from '../utils/clinicalReports';
 
 interface VitalTrendsChartProps {
   evaluations: EvaluationRecord[];
@@ -22,11 +22,7 @@ const METRICS: MetricConfig[] = [
 
 export const VitalTrendsChart: React.FC<VitalTrendsChartProps> = ({ evaluations }) => {
   const ordered = [...evaluations]
-    .sort((a, b) => {
-      const da = parseDataHoraBr(a.dataHora)?.getTime() ?? 0;
-      const db = parseDataHoraBr(b.dataHora)?.getTime() ?? 0;
-      return da - db;
-    })
+    .sort((a, b) => obterTimestampAvaliacao(a) - obterTimestampAvaliacao(b))
     .slice(-12);
 
   if (ordered.length < 2) {

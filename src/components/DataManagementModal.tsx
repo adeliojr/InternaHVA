@@ -14,6 +14,7 @@ import {
   updateHospitalTeamUids,
 } from '../services/firestoreService';
 import { PWAInstallButton } from './PWAInstallButton';
+import { formatarDataChave } from '../utils/clinicalReports';
 
 interface DataManagementModalProps {
   user: User;
@@ -118,7 +119,7 @@ export const DataManagementModal: React.FC<DataManagementModalProps> = ({
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `backup-internacao-hva-${new Date().toISOString().split('T')[0]}.json`;
+      a.download = `backup-internacao-hva-${formatarDataChave(new Date())}.json`;
       a.click();
       URL.revokeObjectURL(url);
       setStatusMsg(`Backup exportado com ${exportedPatients.length} paciente(s).`);

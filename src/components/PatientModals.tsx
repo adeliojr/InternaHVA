@@ -46,12 +46,14 @@ import {
 } from '../services/firestoreService';
 import {
   baixarRelatorioPDF,
+  formatarDataChave,
   gerarBoletimTutorTexto,
   gerarBoletimVeterinarioTexto,
   gerarRelatorioAltaTexto,
   gerarRelatorioObitoTexto,
   obterPeriodoAtual,
-  parseDataHoraBr,
+  obterPeriodoPorHora,
+  obterTimestampAvaliacao,
 } from '../utils/clinicalReports';
 import { VitalTrendsChart } from './VitalTrendsChart';
 
@@ -436,7 +438,7 @@ export const MedicationsModal: React.FC<{
   const [dose, setDose] = useState('');
   const [intervalo, setIntervalo] = useState('6');
   const [intervaloCustom, setIntervaloCustom] = useState('');
-  const [dataInicio, setDataInicio] = useState(() => new Date().toISOString().split('T')[0]);
+  const [dataInicio, setDataInicio] = useState(() => formatarDataChave(new Date()));
   const [horaInicio, setHoraInicio] = useState(
     `${String(horarioInicialGlobal).padStart(2, '0')}:00`
   );
@@ -890,7 +892,7 @@ export const ParametersModal: React.FC<{
   onClose: () => void;
 }> = ({ patient, user, evaluations, onClose }) => {
   const now = new Date();
-  const todayIso = now.toISOString().split('T')[0];
+  const todayIso = formatarDataChave(now);
   const nowTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -916,16 +918,14 @@ export const ParametersModal: React.FC<{
 
   const refEspecie = REFERENCIAS_ESPECIE[patient.especie] || REFERENCIAS_ESPECIE.Canina;
 
-  const sortedHistory = [...evaluations].sort((a, b) => {
-    const da = parseDataHoraBr(a.dataHora)?.getTime() ?? 0;
-    const db = parseDataHoraBr(b.dataHora)?.getTime() ?? 0;
-    return db - da;
-  });
+  const sortedHistory = [...evaluations].sort(
+    (a, b) => obterTimestampAvaliacao(b) - obterTimestampAvaliacao(a)
+  );
 
   const resetForm = () => {
     const cur = new Date();
     setEditingId(null);
-    setDataEval(cur.toISOString().split('T')[0]);
+    setDataEval(formatarDataChave(cur));
     setHoraEval(
       `${String(cur.getHours()).padStart(2, '0')}:${String(cur.getMinutes()).padStart(2, '0')}`
     );
@@ -1081,7 +1081,15 @@ export const ParametersModal: React.FC<{
                 <input
                   type="time"
                   value={horaEval}
-                  onChange={(e) => setHoraEval(e.target.value)}
+                  onChange={(e) => {
+                    const nextHora = e.target.value;
+                    setHoraEval(nextHora);
+                    const [hh] = nextHora.split(':');
+                    const hNum = parseInt(hh, 10);
+                    if (!Number.isNaN(hNum) && hNum >= 0 && hNum <= 23) {
+                      setPeriodo(obterPeriodoPorHora(hNum));
+                    }
+                  }}
                   className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm bg-white font-mono"
                 />
               </div>
@@ -1515,7 +1523,7 @@ export const OutcomeModal: React.FC<{
   const [step, setStep] = useState<'confirm-obito' | 'report'>(
     initialMode === 'obito' ? 'confirm-obito' : 'report'
   );
-  const [dataObito, setDataObito] = useState(() => new Date().toISOString().split('T')[0]);
+  const [dataObito, setDataObito] = useState(() => formatarDataChave(new Date()));
   const [horaObito, setHoraObito] = useState(() => new Date().toTimeString().slice(0, 5));
   const [foiEutanasia, setFoiEutanasia] = useState(Boolean(patient.foiEutanasia));
   const [reportText, setReportText] = useState('');
